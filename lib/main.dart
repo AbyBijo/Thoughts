@@ -1,0 +1,3142 @@
+// Thoughts 2.0.0 — a private, on-device notebook.
+// Flutter rebuild of Thoughts 1.5.1 (com.thoughts.app).
+// Catch your thoughts. Revisit anytime.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'app_state.dart';
+import 'core.dart';
+import 'crypto.dart';
+import 'platform.dart';
+import 'ui_kit.dart';
+
+const String kVersion = '2.0.0';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const ThoughtsApp());
+}
+
+class _PaletteTween extends Tween<Palette> {
+  _PaletteTween({required Palette begin, required Palette end})
+      : super(begin: begin, end: end);
+  @override
+  Palette lerp(double t) => begin!.lerpTo(end!, t);
+}
+
+class ThoughtsApp extends StatefulWidget {
+  const ThoughtsApp({super.key});
+
+  @override
+  State<ThoughtsApp> createState() => _ThoughtsAppState();
+}
+
+class _ThoughtsAppState extends State<ThoughtsApp>
+    with WidgetsBindingObserver {
+  final AppState state = AppState();
+  final GlobalKey<_HomePageState> _homeKey = GlobalKey<_HomePageState>();
+  bool _splashDone = false;
+  bool _locked = false;
+  String? _pendingShared;
+  bool _pendingNewThought = false;
+  bool _crashShown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    PlatformBridge.instance.init();
+    PlatformBridge.instance.onSharedText = (text) {
+      final home = _homeKey.currentState;
+      if (home != null && !_locked) {
+        home.applySharedText(text);
+      } else {
+        _pendingShared = text;
+      }
+    };
+    PlatformBridge.instance.onNewThoughtShortcut = () {
+      final home = _homeKey.currentState;
+      if (home != null && !_locked) {
+        home.focusComposer();
+      } else {
+        _pendingNewThought = true;
+      }
+    };
+    FlutterError.onError = (details) {
+      state.writeCrash('${details.exception}\n${details.stack}');
+      FlutterError.presentError(details);
+    };
+    ui.PlatformDispatcher.instance.onError = (error, stack) {
+      state.writeCrash('$error\n$stack');
+      return true;
+    };
+    _boot();
+  }
+
+  Future<void> _boot() async {
+    await state.load();
+    _pendingShared = await PlatformBridge.instance.initialSharedText();
+    _pendingNewThought =
+        await PlatformBridge.instance.initialNewThought();
+    if (state.settings.lockEnabled && state.settings.hasPin) {
+      _locked = true;
+    }
+    await Future<void>.delayed(Feel.d(950));
+    if (!mounted) return;
+    setState(() => _splashDone = true);
+    _deliverPending();
+  }
+
+  void _deliverPending() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_locked) return;
+      final home = _homeKey.currentState;
+      if (home == null) return;
+      if (_pendingShared != null) {
+        home.applySharedText(_pendingShared!);
+        _pendingShared = null;
+      }
+      if (_pendingNewThought) {
+        home.focusComposer();
+        _pendingNewThought = false;
+      }
+      if (!_crashShown && state.crashReport != null) {
+        _crashShown = true;
+        _showCrashReport(home.context);
+      }
+    });
+  }
+
+  Future<void> _showCrashReport(BuildContext context) async {
+    final report = state.crashReport!;
+    final p = state.palette;
+    await showThoughtsSheet<void>(
+      context,
+      palette: p,
+      initialSize: 0.45,
+      builder: (context, scroll) => ListView(
+        controller: scroll,
+        padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
+        children: [
+          Text('Thoughts closed unexpectedly',
+              style: TextStyle(
+                  fontFamily: 'serif',
+                  fontSize: 22,
+                  fontWeight: FontWeight.w600,
+                  color: p.ink)),
+          const SizedBox(height: 10),
+          Text(
+            'A report was saved. Copy it so the problem can be fixed.',
+            style: TextStyle(
+                fontFamily: 'sans-serif', fontSize: 14.5, color: p.muted),
+          ),
+          const SizedBox(height: 20),
+          _PrimaryButton(
+            palette: p,
+            label: 'Copy report',
+            onTap: () async {
+              await Clipboard.setData(ClipboardData(text: report));
+              if (context.mounted) Navigator.of(context).pop();
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    if (lifecycle == AppLifecycleState.paused) {
+      if (state.settings.lockEnabled &&
+          state.settings.hasPin &&
+          !state.suppressNextLock &&
+          _splashDone) {
+        setState(() => _locked = true);
+      }
+    } else if (lifecycle == AppLifecycleState.resumed) {
+      state.suppressNextLock = false;
+      state.refresh(); // greeting / date may have rolled over
+    }
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    state.refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: state,
+      builder: (context, _) {
+        final target = state.palette;
+        return TweenAnimationBuilder<Palette>(
+          tween: _PaletteTween(begin: target, end: target),
+          duration: Feel.d(450),
+          curve: kIosCurve,
+          builder: (context, palette, _) {
+            return MaterialApp(
+              title: 'Thoughts',
+              debugShowCheckedModeBanner: false,
+              theme: ThemeData(
+                brightness:
+                    palette.dark ? Brightness.dark : Brightness.light,
+                scaffoldBackgroundColor: palette.bg,
+                fontFamily: 'sans-serif',
+                splashFactory: NoSplash.splashFactory,
+                highlightColor: Colors.transparent,
+                hoverColor: Colors.transparent,
+                focusColor: Colors.transparent,
+                textSelectionTheme: TextSelectionThemeData(
+                  cursorColor: palette.accent,
+                  selectionColor: palette.accent.withValues(alpha: 0.25),
+                  selectionHandleColor: palette.accent,
+                ),
+              ),
+              home: AnnotatedRegion<SystemUiOverlayStyle>(
+                value: SystemUiOverlayStyle(
+                  statusBarColor: Colors.transparent,
+                  statusBarIconBrightness:
+                      palette.dark ? Brightness.light : Brightness.dark,
+                  systemNavigationBarColor: palette.surface,
+                  systemNavigationBarIconBrightness:
+                      palette.dark ? Brightness.light : Brightness.dark,
+                ),
+                child: Stack(
+                  children: [
+                    AnimatedSwitcher(
+                      duration: Feel.d(500),
+                      switchInCurve: kIosCurve,
+                      switchOutCurve: kIosCurve,
+                      transitionBuilder: (child, animation) =>
+                          FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                                  begin: const Offset(0, 0.015),
+                                  end: Offset.zero)
+                              .animate(animation),
+                          child: child,
+                        ),
+                      ),
+                      child: !_splashDone
+                          ? _SplashPage(
+                              key: const ValueKey<String>('splash'),
+                              palette: palette)
+                          : !state.settings.onboarded
+                              ? _OnboardingPage(
+                                  key: const ValueKey<String>('onboard'),
+                                  state: state,
+                                  palette: palette,
+                                  onDone: _deliverPending,
+                                )
+                              : HomePage(
+                                  key: _homeKey,
+                                  state: state,
+                                  palette: palette,
+                                ),
+                    ),
+                    if (_locked && _splashDone)
+                      _LockScreen(
+                        state: state,
+                        palette: palette,
+                        onUnlocked: () {
+                          setState(() => _locked = false);
+                          _deliverPending();
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+// ------------------------------------------------------------ splash
+
+class _SplashPage extends StatelessWidget {
+  const _SplashPage({super.key, required this.palette});
+  final Palette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: palette.bg,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TweenAnimationBuilder<double>(
+              tween: Tween<double>(begin: 0, end: 1),
+              duration: Feel.d(700),
+              curve: kSpringCurve,
+              builder: (context, t, child) => Opacity(
+                opacity: t.clamp(0, 1),
+                child: Transform.scale(scale: 0.82 + 0.18 * t, child: child),
+              ),
+              child: const ThoughtsLogo(size: 84),
+            ),
+            const SizedBox(height: 26),
+            Entrance(
+              index: 2,
+              child: Text('Thoughts',
+                  style: TextStyle(
+                      fontFamily: 'serif',
+                      fontSize: 36,
+                      fontWeight: FontWeight.w600,
+                      color: palette.ink)),
+            ),
+            const SizedBox(height: 8),
+            Entrance(
+              index: 3,
+              child: Text('Catch your thoughts. Revisit anytime.',
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 13.5,
+                      color: palette.muted)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// -------------------------------------------------------- onboarding
+
+class _OnboardingPage extends StatefulWidget {
+  const _OnboardingPage({
+    super.key,
+    required this.state,
+    required this.palette,
+    required this.onDone,
+  });
+  final AppState state;
+  final Palette palette;
+  final VoidCallback onDone;
+
+  @override
+  State<_OnboardingPage> createState() => _OnboardingPageState();
+}
+
+class _OnboardingPageState extends State<_OnboardingPage> {
+  final TextEditingController _name = TextEditingController();
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _begin() {
+    widget.state.settings.name = _name.text.trim();
+    widget.state.settings.onboarded = true;
+    widget.state.saveSettings();
+    Feel.success();
+    widget.onDone();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    return Scaffold(
+      backgroundColor: p.bg,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(28, 40, 28, 28),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Entrance(child: ThoughtsLogo(size: 64)),
+              const SizedBox(height: 34),
+              Entrance(
+                index: 1,
+                child: Text(
+                  'Catch your thoughts,\nRevisit anytime.',
+                  style: TextStyle(
+                    fontFamily: 'serif',
+                    fontSize: 34,
+                    height: 1.18,
+                    fontWeight: FontWeight.w600,
+                    color: p.ink,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Entrance(
+                index: 2,
+                child: Text(
+                  'A quiet place to write things down. Everything stays on this device.',
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 15.5,
+                      height: 1.4,
+                      color: p.muted),
+                ),
+              ),
+              const Spacer(),
+              Entrance(
+                index: 3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('What should we call you?',
+                        style: TextStyle(
+                            fontFamily: 'sans-serif',
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                            color: p.muted)),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _name,
+                      textCapitalization: TextCapitalization.words,
+                      style: TextStyle(
+                          fontFamily: 'sans-serif',
+                          fontSize: 17,
+                          color: p.ink),
+                      decoration: _fieldDecoration(p, 'Your name'),
+                      onSubmitted: (_) => _begin(),
+                    ),
+                    const SizedBox(height: 16),
+                    _PrimaryButton(
+                        palette: p, label: 'Begin', onTap: _begin),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+InputDecoration _fieldDecoration(Palette p, String hint) {
+  return InputDecoration(
+    hintText: hint,
+    hintStyle: TextStyle(fontFamily: 'sans-serif', color: p.faint),
+    filled: true,
+    fillColor: p.field,
+    contentPadding:
+        const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide.none,
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: p.accent.withValues(alpha: 0.55)),
+    ),
+  );
+}
+
+class _PrimaryButton extends StatelessWidget {
+  const _PrimaryButton({
+    required this.palette,
+    required this.label,
+    required this.onTap,
+  });
+  final Palette palette;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Pressable(
+      scale: 0.98,
+      onTap: onTap,
+      child: Container(
+        height: 54,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: palette.accent,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Text(label,
+            style: TextStyle(
+                fontFamily: 'sans-serif',
+                fontSize: 16.5,
+                fontWeight: FontWeight.w600,
+                color: palette.accentOn)),
+      ),
+    );
+  }
+}
+
+// -------------------------------------------------------------- home
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key, required this.state, required this.palette});
+  final AppState state;
+  final Palette palette;
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  int _tab = 0; // 0 notes, 1 settings
+  final TextEditingController _search = TextEditingController();
+  final TextEditingController _heading = TextEditingController();
+  final TextEditingController _body = TextEditingController();
+  final FocusNode _bodyFocus = FocusNode();
+  final FocusNode _headingFocus = FocusNode();
+  final ScrollController _listScroll = ScrollController();
+  final ValueNotifier<int> _words = ValueNotifier<int>(0);
+  final ValueNotifier<bool> _canSend = ValueNotifier<bool>(false);
+
+  bool _headingOpen = false;
+  String? _editingId;
+  bool _sendChecked = false;
+  int _shakeCount = 0;
+  String _query = '';
+  bool _favOnly = false;
+  bool _pinnedOnly = false;
+  bool _headingOnly = false;
+  bool _linkOnly = false;
+  String? _tagFilter;
+  final Set<String> _expanded = <String>{};
+  String? _copiedId;
+  Timer? _copiedTimer;
+  String? _highlightId;
+  bool _resurfaceDismissed = false;
+  final Map<String, GlobalKey> _cardKeys = <String, GlobalKey>{};
+
+  AppState get state => widget.state;
+  Palette get p => widget.palette;
+
+  @override
+  void initState() {
+    super.initState();
+    final draft = state.draft;
+    _heading.text = draft.heading;
+    _body.text = draft.body;
+    _editingId = draft.editingId;
+    _headingOpen = draft.heading.isNotEmpty;
+    _updateComposerMeta();
+    _body.addListener(_onComposerChanged);
+    _heading.addListener(_onComposerChanged);
+    _bodyFocus.addListener(() => setState(() {}));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    _heading.dispose();
+    _body.dispose();
+    _bodyFocus.dispose();
+    _headingFocus.dispose();
+    _listScroll.dispose();
+    _words.dispose();
+    _canSend.dispose();
+    _copiedTimer?.cancel();
+    super.dispose();
+  }
+
+  void applySharedText(String text) {
+    setState(() {
+      _tab = 0;
+      _editingId = null;
+      _body.text = text.trim();
+      _body.selection =
+          TextSelection.collapsed(offset: _body.text.length);
+    });
+    _onComposerChanged();
+    _bodyFocus.requestFocus();
+    showThoughtsToast(context,
+        palette: p, message: 'Shared text is in the composer');
+  }
+
+  void focusComposer() {
+    setState(() => _tab = 0);
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _bodyFocus.requestFocus());
+  }
+
+  void _updateComposerMeta() {
+    _words.value = countWords(_body.text);
+    _canSend.value = _body.text.trim().isNotEmpty;
+  }
+
+  void _onComposerChanged() {
+    _updateComposerMeta();
+    state.updateDraft(Draft(
+      heading: _heading.text,
+      body: _body.text,
+      editingId: _editingId,
+    ));
+  }
+
+  void _scrollToBottom() {
+    if (!_listScroll.hasClients) return;
+    _listScroll.animateTo(
+      _listScroll.position.maxScrollExtent,
+      duration: Feel.d(520),
+      curve: kIosCurve,
+    );
+  }
+
+  List<Note> get _visible {
+    final q = _query.trim().toLowerCase();
+    return state.store.notes.where((n) {
+      if (_favOnly && !n.favorite) return false;
+      if (_pinnedOnly && !n.pinned) return false;
+      if (_headingOnly && n.h.isEmpty) return false;
+      if (_linkOnly && !n.hasLink) return false;
+      if (_tagFilter != null && !n.tags.contains(_tagFilter)) return false;
+      if (q.isNotEmpty &&
+          !n.h.toLowerCase().contains(q) &&
+          !n.b.toLowerCase().contains(q)) {
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  bool get _filtering =>
+      _query.trim().isNotEmpty ||
+      _favOnly ||
+      _pinnedOnly ||
+      _headingOnly ||
+      _linkOnly ||
+      _tagFilter != null;
+
+  // ---------------------------------------------------------- actions
+
+  void _submit() {
+    final body = _body.text.trim();
+    if (body.isEmpty) {
+      setState(() => _shakeCount++);
+      Feel.thud();
+      return;
+    }
+    final heading = _headingOpen ? _heading.text.trim() : '';
+    if (_editingId != null) {
+      final n = state.store.find(_editingId!);
+      if (n != null) {
+        n.h = heading;
+        n.b = body;
+        n.e = DateTime.now().millisecondsSinceEpoch;
+        state.saveNotes();
+      }
+    } else {
+      state.store.add(heading, body);
+      state.saveNotes();
+    }
+    _editingId = null;
+    _heading.clear();
+    _body.clear();
+    _headingOpen = false;
+    state.clearDraft();
+    _updateComposerMeta();
+    setState(() {
+      _sendChecked = true;
+      _query = '';
+      _search.clear();
+    });
+    Feel.success();
+    Timer(const Duration(milliseconds: 950), () {
+      if (mounted) setState(() => _sendChecked = false);
+    });
+    state.refresh();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+  }
+
+  void _startEdit(Note n) {
+    setState(() {
+      _tab = 0;
+      _editingId = n.id;
+      _heading.text = n.h;
+      _body.text = n.b;
+      _headingOpen = n.h.isNotEmpty;
+      _body.selection = TextSelection.collapsed(offset: _body.text.length);
+    });
+    _onComposerChanged();
+    _bodyFocus.requestFocus();
+  }
+
+  void _cancelEdit() {
+    setState(() {
+      _editingId = null;
+      _heading.clear();
+      _body.clear();
+      _headingOpen = false;
+    });
+    state.clearDraft();
+    _updateComposerMeta();
+  }
+
+  Future<void> _copyNote(Note n) async {
+    await Clipboard.setData(ClipboardData(text: n.plainText));
+    Feel.success();
+    setState(() => _copiedId = n.id);
+    _copiedTimer?.cancel();
+    _copiedTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _copiedId = null);
+    });
+  }
+
+  Future<void> _shareNote(Note n) async {
+    state.suppressNextLock = true;
+    final ok = await PlatformBridge.instance.shareText(n.plainText);
+    if (!ok && mounted) {
+      showThoughtsToast(context,
+          palette: p, message: 'No app can open this share');
+    }
+  }
+
+  void _toggleFavorite(Note n) {
+    n.favorite = !n.favorite;
+    state.saveNotes();
+    state.refresh();
+  }
+
+  void _togglePin(Note n) {
+    n.pinned = !n.pinned;
+    state.store.sortNotes();
+    state.saveNotes();
+    state.refresh();
+    showThoughtsToast(context,
+        palette: p,
+        message: n.pinned ? 'Pinned to the top' : 'Unpinned');
+  }
+
+  Future<void> _deleteNote(Note n) async {
+    if (state.settings.confirmDelete) {
+      final ok = await _confirm(
+        title: 'Delete this thought?',
+        body: 'It moves to Recently deleted in Settings, where you can restore it.',
+        action: 'Delete',
+        destructive: true,
+      );
+      if (!ok) return;
+    }
+    if (_editingId == n.id) _cancelEdit();
+    state.store.trashNote(n);
+    state.saveNotes();
+    state.refresh();
+    if (!mounted) return;
+    showThoughtsToast(
+      context,
+      palette: p,
+      message: 'Moved to Recently deleted',
+      actionLabel: 'Undo',
+      onAction: () {
+        state.store.undoTrash(n);
+        state.saveNotes();
+        state.refresh();
+      },
+    );
+  }
+
+  Future<bool> _confirm({
+    required String title,
+    required String body,
+    required String action,
+    bool destructive = false,
+  }) async {
+    final result = await showThoughtsSheet<bool>(
+      context,
+      palette: p,
+      initialSize: 0.38,
+      builder: (context, scroll) => ListView(
+        controller: scroll,
+        padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
+        children: [
+          Text(title,
+              style: TextStyle(
+                  fontFamily: 'serif',
+                  fontSize: 22,
+                  fontWeight: FontWeight.w600,
+                  color: p.ink)),
+          const SizedBox(height: 10),
+          Text(body,
+              style: TextStyle(
+                  fontFamily: 'sans-serif',
+                  fontSize: 14.5,
+                  height: 1.4,
+                  color: p.muted)),
+          const SizedBox(height: 24),
+          Pressable(
+            scale: 0.98,
+            onTap: () => Navigator.of(context).pop(true),
+            child: Container(
+              height: 52,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: destructive ? p.danger : p.accent,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Text(action,
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: destructive ? Colors.white : p.accentOn)),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Pressable(
+            scale: 0.98,
+            onTap: () => Navigator.of(context).pop(false),
+            child: Container(
+              height: 52,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: p.field,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Text('Cancel',
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 16,
+                      fontWeight: FontWeight.w500,
+                      color: p.ink)),
+            ),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
+  Future<String?> _prompt({
+    required String title,
+    required String hint,
+    String initial = '',
+    String action = 'Save',
+    bool obscure = false,
+    bool numeric = false,
+    String? subtitle,
+  }) {
+    final controller = TextEditingController(text: initial);
+    return showThoughtsSheet<String>(
+      context,
+      palette: p,
+      initialSize: 0.5,
+      builder: (context, scroll) => ListView(
+        controller: scroll,
+        padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
+        children: [
+          Text(title,
+              style: TextStyle(
+                  fontFamily: 'serif',
+                  fontSize: 22,
+                  fontWeight: FontWeight.w600,
+                  color: p.ink)),
+          if (subtitle != null) ...[
+            const SizedBox(height: 8),
+            Text(subtitle,
+                style: TextStyle(
+                    fontFamily: 'sans-serif',
+                    fontSize: 14,
+                    height: 1.4,
+                    color: p.muted)),
+          ],
+          const SizedBox(height: 18),
+          TextField(
+            controller: controller,
+            autofocus: true,
+            obscureText: obscure,
+            keyboardType:
+                numeric ? TextInputType.number : TextInputType.text,
+            inputFormatters: numeric
+                ? <TextInputFormatter>[
+                    FilteringTextInputFormatter.digitsOnly
+                  ]
+                : null,
+            style: TextStyle(
+                fontFamily: 'sans-serif', fontSize: 16, color: p.ink),
+            decoration: _fieldDecoration(p, hint),
+            onSubmitted: (v) => Navigator.of(context).pop(v),
+          ),
+          const SizedBox(height: 16),
+          _PrimaryButton(
+            palette: p,
+            label: action,
+            onTap: () => Navigator.of(context).pop(controller.text),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showActions(Note n) {
+    showThoughtsSheet<void>(
+      context,
+      palette: p,
+      initialSize: 0.62,
+      builder: (context, scroll) {
+        Widget row(IconData icon, String label, VoidCallback onTap,
+            {bool destructive = false}) {
+          return Pressable(
+            scale: 0.985,
+            onTap: () {
+              Navigator.of(context).pop();
+              onTap();
+            },
+            child: Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 24, vertical: 15),
+              child: Row(
+                children: [
+                  Icon(icon,
+                      size: 21,
+                      color: destructive ? p.danger : p.accent),
+                  const SizedBox(width: 16),
+                  Text(label,
+                      style: TextStyle(
+                          fontFamily: 'sans-serif',
+                          fontSize: 16,
+                          color: destructive ? p.danger : p.ink)),
+                ],
+              ),
+            ),
+          );
+        }
+
+        return ListView(
+          controller: scroll,
+          padding: const EdgeInsets.only(top: 14, bottom: 28),
+          children: [
+            if (n.h.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+                child: Text(n.h,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontFamily: fontFamilyFor(state.settings.font),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                        color: p.ink)),
+              ),
+            row(Icons.edit_outlined, 'Edit', () => _startEdit(n)),
+            row(Icons.copy_outlined, 'Copy', () => _copyNote(n)),
+            row(Icons.share_outlined, 'Share', () => _shareNote(n)),
+            row(
+              n.favorite ? Icons.star_rounded : Icons.star_border_rounded,
+              n.favorite ? 'Remove favorite' : 'Add favorite',
+              () => _toggleFavorite(n),
+            ),
+            row(
+              n.pinned
+                  ? Icons.push_pin_rounded
+                  : Icons.push_pin_outlined,
+              n.pinned ? 'Unpin' : 'Pin to top',
+              () => _togglePin(n),
+            ),
+            row(Icons.delete_outline_rounded, 'Delete',
+                () => _deleteNote(n),
+                destructive: true),
+          ],
+        );
+      },
+    );
+  }
+
+  // ------------------------------------------------------------- build
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboardUp = MediaQuery.of(context).viewInsets.bottom > 0;
+    return Scaffold(
+      backgroundColor: p.bg,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            _header(),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: Feel.d(380),
+                switchInCurve: kIosCurve,
+                switchOutCurve: kIosCurve,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                            begin: const Offset(0.02, 0), end: Offset.zero)
+                        .animate(animation),
+                    child: child,
+                  ),
+                ),
+                child: _tab == 0
+                    ? _notesPage(key: const ValueKey<String>('notes'))
+                    : _settingsPage(
+                        key: const ValueKey<String>('settings')),
+              ),
+            ),
+            AnimatedSize(
+              duration: Feel.d(320),
+              curve: kIosCurve,
+              child: keyboardUp && _tab == 0
+                  ? const SizedBox(width: double.infinity)
+                  : _tabBar(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _header() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(Fmt.headerDate(),
+              style: TextStyle(
+                  fontFamily: 'sans-serif',
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  letterSpacing: 0.3,
+                  color: p.muted)),
+          const SizedBox(height: 5),
+          AnimatedSwitcher(
+            duration: Feel.d(400),
+            child: Text(
+              Fmt.greeting(state.settings.name),
+              key: ValueKey<String>(Fmt.greeting(state.settings.name)),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontFamily: 'serif',
+                  fontSize: 30,
+                  fontWeight: FontWeight.w600,
+                  color: p.ink),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabBar() {
+    Widget tab(int index, IconData icon, String label) {
+      final selected = _tab == index;
+      return Expanded(
+        child: Pressable(
+          scale: 0.94,
+          semanticsLabel: label,
+          onTap: () => setState(() => _tab = index),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedContainer(
+                  duration: Feel.d(340),
+                  curve: kIosCurve,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 20, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? p.accent.withValues(alpha: 0.14)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Icon(icon,
+                      size: 23, color: selected ? p.accent : p.faint),
+                ),
+                const SizedBox(height: 3),
+                Text(label,
+                    style: TextStyle(
+                        fontFamily: 'sans-serif',
+                        fontSize: 11.5,
+                        fontWeight:
+                            selected ? FontWeight.w600 : FontWeight.w400,
+                        color: selected ? p.accent : p.faint)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: p.surface,
+        border: Border(top: BorderSide(color: p.line)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: [
+            tab(0, Icons.sticky_note_2_outlined, 'Notes'),
+            tab(1, Icons.settings_outlined, 'Settings'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _notesPage({required Key key}) {
+    return Column(
+      key: key,
+      children: [
+        _searchTools(),
+        _filterChips(),
+        Expanded(child: _notesList()),
+        _composer(),
+      ],
+    );
+  }
+
+  Widget _searchTools() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 12, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: SizedBox(
+              height: 48,
+              child: TextField(
+                controller: _search,
+                style: TextStyle(
+                    fontFamily: 'sans-serif', fontSize: 14.5, color: p.ink),
+                decoration: InputDecoration(
+                  hintText: 'Search thoughts',
+                  hintStyle:
+                      TextStyle(fontFamily: 'sans-serif', color: p.faint),
+                  prefixIcon: Icon(Icons.search_rounded,
+                      size: 20, color: p.faint),
+                  suffixIcon: _query.isEmpty
+                      ? null
+                      : Pressable(
+                          onTap: () {
+                            _search.clear();
+                            setState(() => _query = '');
+                          },
+                          child: Icon(Icons.close_rounded,
+                              size: 18, color: p.faint),
+                        ),
+                  filled: true,
+                  fillColor: p.field,
+                  contentPadding: EdgeInsets.zero,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide:
+                        BorderSide(color: p.accent.withValues(alpha: 0.55)),
+                  ),
+                ),
+                onChanged: (v) => setState(() => _query = v),
+              ),
+            ),
+          ),
+          Pressable(
+            semanticsLabel:
+                _favOnly ? 'Showing favorites' : 'Show favorites',
+            onTap: () => setState(() => _favOnly = !_favOnly),
+            child: SizedBox(
+              width: 52,
+              height: 48,
+              child: Center(
+                child: PopIcon(
+                  icon: _favOnly
+                      ? Icons.star_rounded
+                      : Icons.star_border_rounded,
+                  active: _favOnly,
+                  activeColor: p.accent,
+                  inactiveColor: p.faint,
+                  size: 26,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _filterChips() {
+    final tags = state.store.allTags;
+    if (!_filtering && tags.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      height: 42,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(20, 2, 20, 6),
+        children: [
+          FilterChipPill(
+            palette: p,
+            label: 'Pinned',
+            selected: _pinnedOnly,
+            onTap: () => setState(() => _pinnedOnly = !_pinnedOnly),
+          ),
+          const SizedBox(width: 8),
+          FilterChipPill(
+            palette: p,
+            label: 'Has heading',
+            selected: _headingOnly,
+            onTap: () => setState(() => _headingOnly = !_headingOnly),
+          ),
+          const SizedBox(width: 8),
+          FilterChipPill(
+            palette: p,
+            label: 'Has link',
+            selected: _linkOnly,
+            onTap: () => setState(() => _linkOnly = !_linkOnly),
+          ),
+          for (final tag in tags) ...[
+            const SizedBox(width: 8),
+            FilterChipPill(
+              palette: p,
+              label: '#$tag',
+              selected: _tagFilter == tag,
+              onTap: () => setState(
+                  () => _tagFilter = _tagFilter == tag ? null : tag),
+            ),
+          ],
+          if (_filtering) ...[
+            const SizedBox(width: 8),
+            FilterChipPill(
+              palette: p,
+              label: 'Clear all',
+              selected: false,
+              onTap: () => setState(() {
+                _query = '';
+                _search.clear();
+                _favOnly = false;
+                _pinnedOnly = false;
+                _headingOnly = false;
+                _linkOnly = false;
+                _tagFilter = null;
+              }),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _notesList() {
+    final visible = _visible;
+    if (visible.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(40),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.sticky_note_2_outlined, size: 36, color: p.faint),
+              const SizedBox(height: 16),
+              Text(
+                _filtering ? 'Nothing matches' : 'Nothing here yet',
+                style: TextStyle(
+                    fontFamily: 'serif',
+                    fontSize: 23,
+                    fontStyle: FontStyle.italic,
+                    color: p.ink),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                _filtering
+                    ? 'Try a different search or clear the filters.'
+                    : 'Write a thought below.\nPress and hold any thought to edit, copy or delete.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontFamily: 'sans-serif',
+                    fontSize: 14,
+                    height: 1.4,
+                    color: p.muted),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final resurface =
+        _filtering || _resurfaceDismissed ? null : state.store.resurface();
+    final showResurface =
+        resurface != null && visible.any((n) => n.id == resurface.id);
+    return ListView.builder(
+      controller: _listScroll,
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 16),
+      itemCount: visible.length + (showResurface ? 1 : 0),
+      itemBuilder: (context, index) {
+        if (showResurface && index == 0) {
+          return Entrance(child: _resurfaceCard(resurface));
+        }
+        final note = visible[index - (showResurface ? 1 : 0)];
+        return Entrance(
+          key: ValueKey<String>('entrance-${note.id}'),
+          index: index,
+          child: _noteCard(note),
+        );
+      },
+    );
+  }
+
+  Widget _resurfaceCard(Note n) {
+    final onThisDay = state.store.isOnThisDay(n);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(18, 14, 10, 14),
+      decoration: BoxDecoration(
+        color: p.accent.withValues(alpha: p.dark ? 0.16 : 0.09),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: p.accent.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Pressable(
+              scale: 0.99,
+              onTap: () {
+                setState(() => _highlightId = n.id);
+                final key = _cardKeys[n.id];
+                final ctx = key?.currentContext;
+                if (ctx != null) {
+                  Scrollable.ensureVisible(ctx,
+                      duration: Feel.d(520),
+                      curve: kIosCurve,
+                      alignment: 0.25);
+                }
+                Timer(const Duration(seconds: 2), () {
+                  if (mounted) setState(() => _highlightId = null);
+                });
+              },
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.history_rounded, size: 16, color: p.accent),
+                      const SizedBox(width: 7),
+                      Text(
+                        onThisDay ? 'On this day' : 'Revisit',
+                        style: TextStyle(
+                            fontFamily: 'sans-serif',
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.4,
+                            color: p.accent),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(Fmt.day(n.t),
+                          style: TextStyle(
+                              fontFamily: 'sans-serif',
+                              fontSize: 12,
+                              color: p.muted)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    n.h.isNotEmpty ? n.h : n.b,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontFamily: fontFamilyFor(state.settings.font),
+                        fontSize: 16,
+                        height: 1.35,
+                        color: p.ink),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Pressable(
+            semanticsLabel: 'Dismiss',
+            onTap: () => setState(() => _resurfaceDismissed = true),
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Icon(Icons.close_rounded, size: 18, color: p.muted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _noteCard(Note n) {
+    final settings = state.settings;
+    final long = estimateLines(n.b) > 12;
+    final expanded = _expanded.contains(n.id);
+    final baseStyle = TextStyle(
+      fontFamily: fontFamilyFor(settings.font),
+      fontSize: settings.size.toDouble(),
+      height: 1.42,
+      color: p.ink,
+    );
+    final cardKey = _cardKeys.putIfAbsent(n.id, () => GlobalKey());
+    final highlighted = _highlightId == n.id;
+
+    Widget swipeBg(Alignment alignment, IconData icon, Color color) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        alignment: alignment,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Icon(icon, color: color, size: 24),
+      );
+    }
+
+    return Dismissible(
+      key: ValueKey<String>('dismiss-${n.id}'),
+      background: swipeBg(
+          Alignment.centerLeft,
+          n.favorite ? Icons.star_border_rounded : Icons.star_rounded,
+          p.accent),
+      secondaryBackground: swipeBg(
+          Alignment.centerRight, Icons.delete_outline_rounded, p.danger),
+      confirmDismiss: (direction) async {
+        if (direction == DismissDirection.startToEnd) {
+          Feel.thud();
+          _toggleFavorite(n);
+          return false;
+        }
+        if (settings.confirmDelete) {
+          final ok = await _confirm(
+            title: 'Delete this thought?',
+            body: 'It moves to Recently deleted in Settings, where you can restore it.',
+            action: 'Delete',
+            destructive: true,
+          );
+          if (!ok) return false;
+        }
+        return true;
+      },
+      onDismissed: (_) {
+        if (_editingId == n.id) _cancelEdit();
+        state.store.trashNote(n);
+        state.saveNotes();
+        state.refresh();
+        showThoughtsToast(
+          context,
+          palette: p,
+          message: 'Moved to Recently deleted',
+          actionLabel: 'Undo',
+          onAction: () {
+            state.store.undoTrash(n);
+            state.saveNotes();
+            state.refresh();
+          },
+        );
+      },
+      child: Container(
+        key: cardKey,
+        margin: const EdgeInsets.only(bottom: 12),
+        child: Pressable(
+          scale: 0.99,
+          onTap: () => _showActions(n),
+          onLongPress: () => _showActions(n),
+          child: AnimatedContainer(
+            duration: Feel.d(400),
+            curve: kIosCurve,
+            padding: const EdgeInsets.fromLTRB(18, 15, 14, 10),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: highlighted
+                    ? p.accent
+                    : p.line.withValues(alpha: 0.65),
+                width: highlighted ? 1.6 : 1,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: p.dark ? 0.18 : 0.04),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (n.pinned) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3, right: 7),
+                        child: PopIcon(
+                          icon: Icons.push_pin_rounded,
+                          active: true,
+                          activeColor: p.accent,
+                          inactiveColor: p.faint,
+                          size: 15,
+                        ),
+                      ),
+                    ],
+                    Expanded(
+                      child: n.h.isEmpty
+                          ? const SizedBox.shrink()
+                          : Text(
+                              n.h,
+                              style: TextStyle(
+                                fontFamily: fontFamilyFor(settings.font),
+                                fontSize: settings.size + 2.0,
+                                fontWeight: FontWeight.w700,
+                                height: 1.25,
+                                color: p.ink,
+                              ),
+                            ),
+                    ),
+                    const SizedBox(width: 12),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          Fmt.created(n, withTime: settings.showTime),
+                          style: TextStyle(
+                              fontFamily: 'sans-serif',
+                              fontSize: 11.5,
+                              color: p.faint),
+                        ),
+                        if (n.e > 0)
+                          Text(
+                            Fmt.edited(n, withTime: settings.showTime),
+                            style: TextStyle(
+                                fontFamily: 'sans-serif',
+                                fontSize: 11.5,
+                                color: p.faint),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+                if (n.h.isNotEmpty) const SizedBox(height: 7),
+                AnimatedSize(
+                  duration: Feel.d(420),
+                  curve: kIosCurve,
+                  alignment: Alignment.topCenter,
+                  child: MarkdownText(
+                    text: n.b,
+                    palette: p,
+                    baseStyle: baseStyle,
+                    enabled: settings.markdown,
+                    highlight: _query,
+                    maxLines: long && !expanded ? 12 : null,
+                    onLink: (url) async {
+                      state.suppressNextLock = true;
+                      final ok =
+                          await PlatformBridge.instance.openUrl(url);
+                      if (!ok && mounted) {
+                        showThoughtsToast(context,
+                            palette: p,
+                            message: 'No app can open this link');
+                      }
+                    },
+                  ),
+                ),
+                if (long)
+                  Pressable(
+                    onTap: () => setState(() {
+                      if (expanded) {
+                        _expanded.remove(n.id);
+                      } else {
+                        _expanded.add(n.id);
+                      }
+                    }),
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 8, bottom: 2),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            expanded ? 'Show less' : 'Show more',
+                            style: TextStyle(
+                                fontFamily: 'sans-serif',
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: p.accent),
+                          ),
+                          AnimatedRotation(
+                            turns: expanded ? 0.5 : 0,
+                            duration: Feel.d(320),
+                            curve: kIosCurve,
+                            child: Icon(Icons.expand_more_rounded,
+                                size: 18, color: p.accent),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                Row(
+                  children: [
+                    Text(
+                      '${n.wordCount} ${n.wordCount == 1 ? 'word' : 'words'}',
+                      style: TextStyle(
+                          fontFamily: 'sans-serif',
+                          fontSize: 11.5,
+                          color: p.faint),
+                    ),
+                    const Spacer(),
+                    Pressable(
+                      semanticsLabel:
+                          n.favorite ? 'Remove favorite' : 'Add favorite',
+                      onTap: () => _toggleFavorite(n),
+                      child: Padding(
+                        padding: const EdgeInsets.all(7),
+                        child: PopIcon(
+                          icon: n.favorite
+                              ? Icons.star_rounded
+                              : Icons.star_border_rounded,
+                          active: n.favorite,
+                          activeColor: p.accent,
+                          inactiveColor: p.faint,
+                          size: 20,
+                        ),
+                      ),
+                    ),
+                    Pressable(
+                      semanticsLabel: 'Copy thought',
+                      onTap: () => _copyNote(n),
+                      child: Padding(
+                        padding: const EdgeInsets.all(7),
+                        child: MorphCheckIcon(
+                          icon: Icons.copy_outlined,
+                          checked: _copiedId == n.id,
+                          color: _copiedId == n.id ? p.accent : p.faint,
+                          size: 19,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------- composer
+
+  void _wrapSelection(String before, String after, {String placeholder = 'text'}) {
+    final text = _body.text;
+    final sel = _body.selection;
+    final start = sel.start < 0 ? text.length : sel.start;
+    final end = sel.end < 0 ? text.length : sel.end;
+    final selected = text.substring(start, end);
+    final insert = selected.isEmpty ? placeholder : selected;
+    final replacement = '$before$insert$after';
+    _body.value = TextEditingValue(
+      text: text.replaceRange(start, end, replacement),
+      selection: TextSelection(
+        baseOffset: start + before.length,
+        extentOffset: start + before.length + insert.length,
+      ),
+    );
+    _bodyFocus.requestFocus();
+  }
+
+  void _prefixLine(String prefix) {
+    final text = _body.text;
+    final sel = _body.selection;
+    final cursor = sel.start < 0 ? text.length : sel.start;
+    final lineStart = text.lastIndexOf('\n', cursor - 1) + 1;
+    _body.value = TextEditingValue(
+      text: text.replaceRange(lineStart, lineStart, prefix),
+      selection: TextSelection.collapsed(offset: cursor + prefix.length),
+    );
+    _bodyFocus.requestFocus();
+  }
+
+  Widget _markdownToolbar() {
+    Widget tool(String label, VoidCallback onTap, {bool bold = false, bool italic = false}) {
+      return Pressable(
+        scale: 0.92,
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 42),
+          height: 36,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            color: p.field,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(label,
+              style: TextStyle(
+                  fontFamily: 'sans-serif',
+                  fontSize: 14,
+                  fontWeight: bold ? FontWeight.w800 : FontWeight.w500,
+                  fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+                  color: p.ink)),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 46,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(14, 5, 14, 5),
+        children: [
+          tool('B', () => _wrapSelection('**', '**'), bold: true),
+          const SizedBox(width: 7),
+          tool('I', () => _wrapSelection('*', '*'), italic: true),
+          const SizedBox(width: 7),
+          tool('S', () => _wrapSelection('~~', '~~')),
+          const SizedBox(width: 7),
+          tool('</>', () => _wrapSelection('`', '`', placeholder: 'code')),
+          const SizedBox(width: 7),
+          tool('H', () => _prefixLine('## ')),
+          const SizedBox(width: 7),
+          tool('• List', () => _prefixLine('- ')),
+          const SizedBox(width: 7),
+          tool('❝ Quote', () => _prefixLine('> ')),
+          const SizedBox(width: 7),
+          tool('Link',
+              () => _wrapSelection('[', '](https://)', placeholder: 'label')),
+          const SizedBox(width: 7),
+          tool('#tag', () => _wrapSelection('#', '', placeholder: 'tag')),
+        ],
+      ),
+    );
+  }
+
+  Widget _composer() {
+    final settings = state.settings;
+    final keyboardUp = MediaQuery.of(context).viewInsets.bottom > 0;
+    return Container(
+      decoration: BoxDecoration(
+        color: p.surface,
+        border: Border(top: BorderSide(color: p.line)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedSize(
+              duration: Feel.d(340),
+              curve: kIosCurve,
+              alignment: Alignment.bottomCenter,
+              child: keyboardUp && _bodyFocus.hasFocus
+                  ? _markdownToolbar()
+                  : const SizedBox(width: double.infinity),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedSize(
+                    duration: Feel.d(340),
+                    curve: kIosCurve,
+                    alignment: Alignment.topCenter,
+                    child: _editingId == null
+                        ? const SizedBox(width: double.infinity)
+                        : Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(
+                              children: [
+                                Text('Editing thought',
+                                    style: TextStyle(
+                                        fontFamily: 'sans-serif',
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: p.accent)),
+                                const Spacer(),
+                                Pressable(
+                                  semanticsLabel: 'Cancel editing',
+                                  onTap: _cancelEdit,
+                                  child: Icon(Icons.close_rounded,
+                                      size: 20, color: p.muted),
+                                ),
+                              ],
+                            ),
+                          ),
+                  ),
+                  AnimatedSize(
+                    duration: Feel.d(380),
+                    curve: kIosCurve,
+                    alignment: Alignment.topCenter,
+                    child: !_headingOpen
+                        ? const SizedBox(width: double.infinity)
+                        : Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: SizedBox(
+                              height: 48,
+                              child: TextField(
+                                controller: _heading,
+                                focusNode: _headingFocus,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                style: TextStyle(
+                                    fontFamily:
+                                        fontFamilyFor(settings.font),
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.ink),
+                                decoration:
+                                    _fieldDecoration(p, 'Heading (optional)'),
+                              ),
+                            ),
+                          ),
+                  ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Pressable(
+                        semanticsLabel: 'Toggle heading',
+                        onTap: () {
+                          setState(() {
+                            _headingOpen = !_headingOpen;
+                            if (!_headingOpen) _heading.clear();
+                          });
+                          _onComposerChanged();
+                          if (_headingOpen) _headingFocus.requestFocus();
+                        },
+                        child: SizedBox(
+                          width: 44,
+                          height: 48,
+                          child: Center(
+                            child: AnimatedContainer(
+                              duration: Feel.d(300),
+                              padding: const EdgeInsets.all(7),
+                              decoration: BoxDecoration(
+                                color: _headingOpen
+                                    ? p.accent.withValues(alpha: 0.14)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(Icons.title_rounded,
+                                  size: 22,
+                                  color: _headingOpen ? p.accent : p.muted),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: TweenAnimationBuilder<double>(
+                          key: ValueKey<int>(_shakeCount),
+                          tween: Tween<double>(begin: 0, end: 1),
+                          duration: Feel.d(_shakeCount == 0 ? 0 : 380),
+                          builder: (context, t, child) {
+                            final dx = _shakeCount == 0
+                                ? 0.0
+                                : (t < 0.25
+                                    ? -7 * (t / 0.25)
+                                    : t < 0.5
+                                        ? -7 + 14 * ((t - 0.25) / 0.25)
+                                        : t < 0.75
+                                            ? 7 - 10 * ((t - 0.5) / 0.25)
+                                            : -3 + 3 * ((t - 0.75) / 0.25));
+                            return Transform.translate(
+                                offset: Offset(dx, 0), child: child);
+                          },
+                          child: TextField(
+                            controller: _body,
+                            focusNode: _bodyFocus,
+                            minLines: 1,
+                            maxLines: 6,
+                            textCapitalization:
+                                TextCapitalization.sentences,
+                            style: TextStyle(
+                              fontFamily: fontFamilyFor(settings.font),
+                              fontSize: settings.size > 19
+                                  ? 19
+                                  : settings.size.toDouble(),
+                              height: 1.3,
+                              color: p.ink,
+                            ),
+                            decoration:
+                                _fieldDecoration(p, 'Write a thought…'),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      ValueListenableBuilder<bool>(
+                        valueListenable: _canSend,
+                        builder: (context, canSend, _) {
+                          return Pressable(
+                            semanticsLabel: 'Save thought',
+                            scale: 0.92,
+                            onTap: _submit,
+                            child: AnimatedOpacity(
+                              opacity: canSend || _sendChecked ? 1 : 0.35,
+                              duration: Feel.d(240),
+                              child: AnimatedContainer(
+                                duration: Feel.d(300),
+                                curve: kIosCurve,
+                                width: 48,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  color: p.accent,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Center(
+                                  child: MorphCheckIcon(
+                                    icon: Icons.arrow_upward_rounded,
+                                    checked: _sendChecked,
+                                    color: p.accentOn,
+                                    size: 23,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(44, 7, 4, 2),
+                    child: Row(
+                      children: [
+                        Text('Only on this device',
+                            style: TextStyle(
+                                fontFamily: 'sans-serif',
+                                fontSize: 11.5,
+                                color: p.muted)),
+                        const Spacer(),
+                        ValueListenableBuilder<int>(
+                          valueListenable: _words,
+                          builder: (context, words, _) => Text(
+                            '$words ${words == 1 ? 'word' : 'words'}',
+                            style: TextStyle(
+                                fontFamily: 'sans-serif',
+                                fontSize: 11.5,
+                                color: p.muted),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------- settings
+
+  Widget _section(String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 26, 4, 10),
+      child: Text(title.toUpperCase(),
+          style: TextStyle(
+              fontFamily: 'sans-serif',
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.1,
+              color: p.faint)),
+    );
+  }
+
+  Widget _card(List<Widget> children) {
+    return Container(
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: p.line.withValues(alpha: 0.65)),
+      ),
+      child: Column(children: children),
+    );
+  }
+
+  Widget _hairline() => Padding(
+        padding: const EdgeInsets.only(left: 18),
+        child: Container(height: 1, color: p.line.withValues(alpha: 0.7)),
+      );
+
+  Widget _settingRow({
+    required String title,
+    String? subtitle,
+    Widget? trailing,
+    VoidCallback? onTap,
+    bool destructive = false,
+  }) {
+    final content = Padding(
+      padding: const EdgeInsets.fromLTRB(18, 15, 14, 15),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: TextStyle(
+                        fontFamily: 'sans-serif',
+                        fontSize: 15.5,
+                        color: destructive ? p.danger : p.ink)),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 3),
+                  Text(subtitle,
+                      style: TextStyle(
+                          fontFamily: 'sans-serif',
+                          fontSize: 13,
+                          height: 1.35,
+                          color: p.muted)),
+                ],
+              ],
+            ),
+          ),
+          if (trailing != null) trailing,
+          if (onTap != null)
+            Icon(Icons.chevron_right_rounded, size: 20, color: p.faint),
+        ],
+      ),
+    );
+    if (onTap == null) return content;
+    return Pressable(scale: 0.99, onTap: onTap, child: content);
+  }
+
+  Widget _toggleRow(String title, String? subtitle, bool value,
+      ValueChanged<bool> onChanged) {
+    return _settingRow(
+      title: title,
+      subtitle: subtitle,
+      trailing: ThoughtsSwitch(
+          palette: p, value: value, onChanged: onChanged),
+    );
+  }
+
+  Widget _settingsPage({required Key key}) {
+    final s = state.settings;
+    final trashCount = state.store.trash.length;
+    return ListView(
+      key: key,
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 44),
+      children: [
+        _section('Appearance'),
+        _card([
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 15, 18, 17),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Theme',
+                    style: TextStyle(
+                        fontFamily: 'sans-serif',
+                        fontSize: 15.5,
+                        color: p.ink)),
+                const SizedBox(height: 12),
+                Segmented(
+                  palette: p,
+                  options: const ['System', 'Light', 'Dark'],
+                  selected: s.theme,
+                  onChanged: (i) {
+                    s.theme = i;
+                    state.saveSettings();
+                  },
+                ),
+              ],
+            ),
+          ),
+        ]),
+        _section('Reading'),
+        _card([
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 15, 18, 17),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text('Text size',
+                          style: TextStyle(
+                              fontFamily: 'sans-serif',
+                              fontSize: 15.5,
+                              color: p.ink)),
+                    ),
+                    Text('${s.size} pt',
+                        style: TextStyle(
+                            fontFamily: 'sans-serif',
+                            fontSize: 14,
+                            color: p.muted)),
+                  ],
+                ),
+                SliderTheme(
+                  data: SliderThemeData(
+                    activeTrackColor: p.accent,
+                    inactiveTrackColor: p.line,
+                    thumbColor: p.accent,
+                    overlayColor: p.accent.withValues(alpha: 0.12),
+                    trackHeight: 4,
+                  ),
+                  child: Slider(
+                    value: s.size.toDouble(),
+                    min: 14,
+                    max: 26,
+                    divisions: 12,
+                    onChanged: (v) {
+                      s.size = v.round();
+                      state.saveSettings();
+                    },
+                  ),
+                ),
+                AnimatedContainer(
+                  duration: Feel.d(300),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: p.field,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    'Write it down while it is still warm. You can always come back to it.',
+                    style: TextStyle(
+                        fontFamily: fontFamilyFor(s.font),
+                        fontSize: s.size.toDouble(),
+                        height: 1.4,
+                        color: p.ink),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text('Typeface',
+                    style: TextStyle(
+                        fontFamily: 'sans-serif',
+                        fontSize: 15.5,
+                        color: p.ink)),
+                const SizedBox(height: 12),
+                Segmented(
+                  palette: p,
+                  options: const ['Serif', 'Sans', 'Mono'],
+                  selected: s.font,
+                  onChanged: (i) {
+                    s.font = i;
+                    state.saveSettings();
+                  },
+                ),
+              ],
+            ),
+          ),
+        ]),
+        _section('Preferences'),
+        _card([
+          _settingRow(
+            title: 'Your name',
+            trailing: Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Text(s.name,
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 14.5,
+                      color: p.muted)),
+            ),
+            onTap: () async {
+              final name = await _prompt(
+                  title: 'Your name', hint: 'Name', initial: s.name);
+              if (name != null) {
+                s.name = name.trim();
+                state.saveSettings();
+              }
+            },
+          ),
+          _hairline(),
+          _toggleRow(
+              'Markdown and links',
+              'Render emphasis, headings, lists and web links',
+              s.markdown, (v) {
+            s.markdown = v;
+            state.saveSettings();
+          }),
+          _hairline(),
+          _toggleRow('Show time', 'Display the time on each thought',
+              s.showTime, (v) {
+            s.showTime = v;
+            state.saveSettings();
+          }),
+          _hairline(),
+          _toggleRow('Confirm before deleting', null, s.confirmDelete,
+              (v) {
+            s.confirmDelete = v;
+            state.saveSettings();
+          }),
+          _hairline(),
+          _toggleRow('Haptic feedback', null, s.haptics, (v) {
+            s.haptics = v;
+            state.saveSettings();
+          }),
+          _hairline(),
+          _toggleRow('Reduce motion',
+              'Use instant transitions and less movement', s.reduceMotion,
+              (v) {
+            s.reduceMotion = v;
+            state.saveSettings();
+          }),
+        ]),
+        _section('Privacy'),
+        _card([
+          _toggleRow(
+            'App lock',
+            s.hasPin
+                ? 'Ask for your PIN when Thoughts returns from the background'
+                : 'Set a PIN first, then turn this on',
+            s.lockEnabled,
+            (v) async {
+              if (v && !s.hasPin) {
+                final set = await _setPin();
+                if (!set) return;
+              }
+              s.lockEnabled = v;
+              state.saveSettings();
+              await PlatformBridge.instance.setSecure(v);
+            },
+          ),
+          _hairline(),
+          _settingRow(
+            title: s.hasPin ? 'Change PIN' : 'Set PIN',
+            subtitle: 'Stored only as a salted hash on this device',
+            onTap: () => _setPin(requireCurrent: s.hasPin),
+          ),
+          if (s.hasPin) ...[
+            _hairline(),
+            _toggleRow('Fingerprint / face unlock',
+                'Use biometrics when available, PIN as fallback',
+                s.biometricEnabled, (v) async {
+              if (v) {
+                final available =
+                    await PlatformBridge.instance.biometricAvailable();
+                if (!available) {
+                  if (mounted) {
+                    showThoughtsToast(context,
+                        palette: p,
+                        message:
+                            'Biometrics are not available on this device');
+                  }
+                  return;
+                }
+              }
+              s.biometricEnabled = v;
+              state.saveSettings();
+            }),
+            _hairline(),
+            _settingRow(
+              title: 'Remove PIN',
+              destructive: true,
+              onTap: () async {
+                final current = await _prompt(
+                  title: 'Remove PIN',
+                  hint: 'Current PIN',
+                  action: 'Remove',
+                  obscure: true,
+                  numeric: true,
+                );
+                if (current == null) return;
+                if (!await verifyPinAsync(current, s.pinSalt, s.pinHash)) {
+                  if (mounted) {
+                    showThoughtsToast(context,
+                        palette: p, message: 'That PIN is not correct');
+                  }
+                  return;
+                }
+                s.pinSalt = '';
+                s.pinHash = '';
+                s.lockEnabled = false;
+                s.biometricEnabled = false;
+                state.saveSettings();
+                await PlatformBridge.instance.setSecure(false);
+              },
+            ),
+          ],
+        ]),
+        _section('Backup'),
+        _card([
+          _settingRow(
+            title: 'Export backup',
+            subtitle: Fmt.backupStamp(s.lastBackup),
+            onTap: () => _exportBackup(encrypted: false),
+          ),
+          _hairline(),
+          _settingRow(
+            title: 'Export encrypted backup',
+            subtitle: 'AES-256-GCM, protected by a passphrase',
+            onTap: () => _exportBackup(encrypted: true),
+          ),
+          _hairline(),
+          _settingRow(
+            title: 'Export as text',
+            subtitle: 'A readable .txt of everything you wrote',
+            onTap: _exportText,
+          ),
+          _hairline(),
+          _settingRow(
+            title: 'Import backup',
+            subtitle:
+                'Merge a Thoughts backup (.json), including recently deleted',
+            onTap: _importBackup,
+          ),
+        ]),
+        _section('Data'),
+        _card([
+          _settingRow(
+            title: 'Delete all thoughts',
+            subtitle: 'Moves every thought to Recently deleted',
+            destructive: true,
+            onTap: _deleteAll,
+          ),
+          _hairline(),
+          _settingRow(
+            title: 'Recently deleted',
+            subtitle: trashCount == 0
+                ? 'Nothing deleted'
+                : '$trashCount ${trashCount == 1 ? 'thought' : 'thoughts'} you can restore',
+            onTap: () {
+              Navigator.of(context).push(
+                PageRouteBuilder<void>(
+                  transitionDuration: Feel.d(420),
+                  reverseTransitionDuration: Feel.d(340),
+                  pageBuilder: (context, animation, secondary) =>
+                      _TrashPage(state: state, palette: p),
+                  transitionsBuilder:
+                      (context, animation, secondary, child) {
+                    return FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                                begin: const Offset(0.04, 0),
+                                end: Offset.zero)
+                            .animate(CurvedAnimation(
+                                parent: animation, curve: kIosCurve)),
+                        child: child,
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+        ]),
+        _section('About'),
+        _card([
+          Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const ThoughtsLogo(size: 46),
+                    const SizedBox(width: 14),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Thoughts',
+                            style: TextStyle(
+                                fontFamily: 'serif',
+                                fontSize: 24,
+                                fontWeight: FontWeight.w600,
+                                color: p.ink)),
+                        Text('Version $kVersion',
+                            style: TextStyle(
+                                fontFamily: 'sans-serif',
+                                fontSize: 12.5,
+                                color: p.muted)),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Catch your thoughts, revisit anytime. A quiet notebook that keeps everything on your device. Designed and built by Aby Bijo.',
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 14,
+                      height: 1.4,
+                      color: p.muted),
+                ),
+              ],
+            ),
+          ),
+          _hairline(),
+          _settingRow(
+            title: 'GitHub',
+            subtitle: 'github.com/abybijo',
+            onTap: () => _openLink('https://github.com/abybijo'),
+          ),
+          _hairline(),
+          _settingRow(
+            title: 'LinkedIn',
+            subtitle: 'Aby Bijo',
+            onTap: () => _openLink(
+                'https://www.linkedin.com/in/aby-bijo-102359282'),
+          ),
+          _hairline(),
+          _settingRow(
+            title: 'Buy me a coffee',
+            subtitle: 'If Thoughts is useful to you',
+            onTap: () =>
+                _openLink('https://www.buymeacoffee.com/AbyBijo'),
+          ),
+        ]),
+      ],
+    );
+  }
+
+  Future<void> _openLink(String url) async {
+    state.suppressNextLock = true;
+    final ok = await PlatformBridge.instance.openUrl(url);
+    if (!ok && mounted) {
+      showThoughtsToast(context,
+          palette: p, message: 'No app can open this link');
+    }
+  }
+
+  Future<bool> _setPin({bool requireCurrent = false}) async {
+    final s = state.settings;
+    if (requireCurrent) {
+      final current = await _prompt(
+        title: 'Change PIN',
+        hint: 'Current PIN',
+        action: 'Continue',
+        obscure: true,
+        numeric: true,
+      );
+      if (current == null) return false;
+      if (!await verifyPinAsync(current, s.pinSalt, s.pinHash)) {
+        if (mounted) {
+          showThoughtsToast(context,
+              palette: p, message: 'That PIN is not correct');
+        }
+        return false;
+      }
+    }
+    final pin = await _prompt(
+      title: 'Set PIN',
+      hint: '4 to 8 digits',
+      action: 'Continue',
+      obscure: true,
+      numeric: true,
+      subtitle: 'You will need this PIN to open Thoughts.',
+    );
+    if (pin == null) return false;
+    if (pin.length < 4 || pin.length > 8) {
+      if (mounted) {
+        showThoughtsToast(context,
+            palette: p, message: 'PIN must be 4 to 8 digits');
+      }
+      return false;
+    }
+    final again = await _prompt(
+      title: 'Confirm PIN',
+      hint: 'Enter it again',
+      action: 'Set PIN',
+      obscure: true,
+      numeric: true,
+    );
+    if (again == null) return false;
+    if (again != pin) {
+      if (mounted) {
+        showThoughtsToast(context,
+            palette: p, message: 'PINs do not match');
+      }
+      return false;
+    }
+    final record = await hashPinAsync(pin);
+    s.pinSalt = record.saltB64;
+    s.pinHash = record.hashB64;
+    state.saveSettings();
+    if (mounted) {
+      showThoughtsToast(context, palette: p, message: 'PIN set');
+    }
+    return true;
+  }
+
+  // ------------------------------------------------------------ backup
+
+  Future<void> _exportBackup({required bool encrypted}) async {
+    if (state.store.notes.isEmpty && state.store.trash.isEmpty) {
+      showThoughtsToast(context,
+          palette: p, message: 'Nothing to back up yet');
+      return;
+    }
+    var content = state.store.toJson(state.settings.name);
+    var name = 'thoughts-${Fmt.fileStamp()}.json';
+    if (encrypted) {
+      final passphrase = await _prompt(
+        title: 'Encrypted backup',
+        hint: 'Passphrase',
+        action: 'Continue',
+        obscure: true,
+        subtitle:
+            'Anyone with this passphrase can read the backup. Without it, nobody can — including you.',
+      );
+      if (passphrase == null || passphrase.isEmpty) return;
+      final again = await _prompt(
+        title: 'Confirm passphrase',
+        hint: 'Enter it again',
+        action: 'Export',
+        obscure: true,
+      );
+      if (again == null) return;
+      if (again != passphrase) {
+        if (mounted) {
+          showThoughtsToast(context,
+              palette: p, message: 'Passphrases do not match');
+        }
+        return;
+      }
+      content = await encryptBackupAsync(content, passphrase);
+      name = 'thoughts-${Fmt.fileStamp()}.encrypted.json';
+    }
+    state.suppressNextLock = true;
+    try {
+      final saved = await PlatformBridge.instance.saveFile(
+          name, 'application/json', Uint8List.fromList(utf8.encode(content)));
+      if (saved != null) {
+        state.settings.lastBackup =
+            DateTime.now().millisecondsSinceEpoch;
+        state.saveSettings();
+        if (mounted) {
+          showThoughtsToast(context,
+              palette: p, message: 'Backup saved');
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        showThoughtsToast(context,
+            palette: p,
+            message: 'Something went wrong. Please try again');
+      }
+    }
+  }
+
+  Future<void> _exportText() async {
+    if (state.store.notes.isEmpty) {
+      showThoughtsToast(context,
+          palette: p, message: 'Nothing to back up yet');
+      return;
+    }
+    state.suppressNextLock = true;
+    try {
+      final saved = await PlatformBridge.instance.saveFile(
+        'thoughts-${Fmt.fileStamp()}.txt',
+        'text/plain',
+        Uint8List.fromList(
+            utf8.encode(state.store.toText(state.settings.name))),
+      );
+      if (saved != null && mounted) {
+        showThoughtsToast(context,
+            palette: p, message: 'Text file saved');
+      }
+    } catch (_) {
+      if (mounted) {
+        showThoughtsToast(context,
+            palette: p,
+            message: 'Something went wrong. Please try again');
+      }
+    }
+  }
+
+  Future<void> _importBackup() async {
+    state.suppressNextLock = true;
+    PickedFile? picked;
+    try {
+      picked = await PlatformBridge.instance.pickFile();
+    } catch (_) {
+      if (mounted) {
+        showThoughtsToast(context,
+            palette: p, message: 'No file picker is available');
+      }
+      return;
+    }
+    if (picked == null) return;
+    String text;
+    try {
+      text = utf8.decode(picked.bytes);
+    } catch (_) {
+      if (mounted) {
+        showThoughtsToast(context,
+            palette: p, message: 'That file is not a Thoughts backup');
+      }
+      return;
+    }
+    if (isEncryptedBackup(text)) {
+      final passphrase = await _prompt(
+        title: 'Encrypted backup',
+        hint: 'Passphrase',
+        action: 'Import',
+        obscure: true,
+      );
+      if (passphrase == null) return;
+      final plain = await decryptBackupAsync(text, passphrase);
+      if (plain == null) {
+        if (mounted) {
+          showThoughtsToast(context,
+              palette: p,
+              message: 'Wrong passphrase, or the file is damaged');
+        }
+        return;
+      }
+      text = plain;
+    }
+    final added = state.store.importJson(text);
+    if (added < 0) {
+      if (mounted) {
+        showThoughtsToast(context,
+            palette: p, message: 'That file is not a Thoughts backup');
+      }
+      return;
+    }
+    state.saveNotes();
+    state.refresh();
+    if (mounted) {
+      showThoughtsToast(
+        context,
+        palette: p,
+        message: added == 0
+            ? 'Nothing new to add'
+            : '$added ${added == 1 ? 'thought' : 'thoughts'} restored',
+      );
+    }
+  }
+
+  Future<void> _deleteAll() async {
+    if (state.store.notes.isEmpty) {
+      showThoughtsToast(context,
+          palette: p, message: 'There is nothing to delete');
+      return;
+    }
+    final ok = await _confirm(
+      title: 'Delete all thoughts?',
+      body: 'Every thought moves to Recently deleted, where you can restore each one.',
+      action: 'Delete all',
+      destructive: true,
+    );
+    if (!ok) return;
+    if (_editingId != null) _cancelEdit();
+    final moved = state.store.trashAll();
+    state.saveNotes();
+    state.refresh();
+    if (!mounted) return;
+    showThoughtsToast(
+      context,
+      palette: p,
+      message:
+          '${moved.length} ${moved.length == 1 ? 'thought' : 'thoughts'} moved to Recently deleted',
+      actionLabel: 'Undo',
+      onAction: () {
+        state.store.undoTrashAll(moved);
+        state.saveNotes();
+        state.refresh();
+      },
+    );
+  }
+}
+
+// ---------------------------------------------------- recently deleted
+
+class _TrashPage extends StatefulWidget {
+  const _TrashPage({required this.state, required this.palette});
+  final AppState state;
+  final Palette palette;
+
+  @override
+  State<_TrashPage> createState() => _TrashPageState();
+}
+
+class _TrashPageState extends State<_TrashPage> {
+  AppState get state => widget.state;
+  Palette get p => widget.palette;
+
+  Future<void> _empty() async {
+    final count = state.store.trash.length;
+    final result = await showThoughtsSheet<bool>(
+      context,
+      palette: p,
+      initialSize: 0.38,
+      builder: (context, scroll) => ListView(
+        controller: scroll,
+        padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
+        children: [
+          Text('Empty Recently deleted?',
+              style: TextStyle(
+                  fontFamily: 'serif',
+                  fontSize: 22,
+                  fontWeight: FontWeight.w600,
+                  color: p.ink)),
+          const SizedBox(height: 10),
+          Text(
+            '$count ${count == 1 ? 'thought' : 'thoughts'} will be permanently deleted. This cannot be undone.',
+            style: TextStyle(
+                fontFamily: 'sans-serif',
+                fontSize: 14.5,
+                height: 1.4,
+                color: p.muted),
+          ),
+          const SizedBox(height: 24),
+          Pressable(
+            scale: 0.98,
+            onTap: () => Navigator.of(context).pop(true),
+            child: Container(
+              height: 52,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: p.danger,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Text('Empty',
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white)),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Pressable(
+            scale: 0.98,
+            onTap: () => Navigator.of(context).pop(false),
+            child: Container(
+              height: 52,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: p.field,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Text('Cancel',
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 16,
+                      color: p.ink)),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (result != true) return;
+    state.store.emptyTrash();
+    state.saveNotes();
+    state.refresh();
+    setState(() {});
+    if (mounted) {
+      showThoughtsToast(context,
+          palette: p, message: 'Recently deleted emptied');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final trash = state.store.trash;
+    return Scaffold(
+      backgroundColor: p.bg,
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 14, 20, 8),
+              child: Row(
+                children: [
+                  Pressable(
+                    semanticsLabel: 'Back',
+                    onTap: () => Navigator.of(context).pop(),
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Icon(Icons.arrow_back_rounded,
+                          size: 24, color: p.ink),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text('Recently deleted',
+                        style: TextStyle(
+                            fontFamily: 'serif',
+                            fontSize: 26,
+                            fontWeight: FontWeight.w600,
+                            color: p.ink)),
+                  ),
+                  if (trash.isNotEmpty)
+                    Pressable(
+                      onTap: _empty,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                        child: Text('Empty',
+                            style: TextStyle(
+                                fontFamily: 'sans-serif',
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: p.danger)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: trash.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(40),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.delete_outline_rounded,
+                                size: 36, color: p.faint),
+                            const SizedBox(height: 16),
+                            Text('Nothing deleted',
+                                style: TextStyle(
+                                    fontFamily: 'serif',
+                                    fontSize: 23,
+                                    fontStyle: FontStyle.italic,
+                                    color: p.ink)),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Thoughts you delete wait here,\nready to be restored.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  fontFamily: 'sans-serif',
+                                  fontSize: 14,
+                                  height: 1.4,
+                                  color: p.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+                      itemCount: trash.length,
+                      itemBuilder: (context, index) {
+                        final n = trash[index];
+                        return Entrance(
+                          key: ValueKey<String>('trash-${n.id}'),
+                          index: index,
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding:
+                                const EdgeInsets.fromLTRB(18, 15, 14, 12),
+                            decoration: BoxDecoration(
+                              color: p.surface,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                  color: p.line.withValues(alpha: 0.65)),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: n.h.isEmpty
+                                          ? const SizedBox.shrink()
+                                          : Text(n.h,
+                                              style: TextStyle(
+                                                  fontFamily:
+                                                      fontFamilyFor(state
+                                                          .settings.font),
+                                                  fontSize: 18,
+                                                  fontWeight:
+                                                      FontWeight.w700,
+                                                  color: p.ink)),
+                                    ),
+                                    Text(Fmt.deleted(n),
+                                        style: TextStyle(
+                                            fontFamily: 'sans-serif',
+                                            fontSize: 11.5,
+                                            color: p.faint)),
+                                  ],
+                                ),
+                                if (n.h.isNotEmpty)
+                                  const SizedBox(height: 6),
+                                Text(
+                                  n.b,
+                                  maxLines: 6,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontFamily:
+                                          fontFamilyFor(state.settings.font),
+                                      fontSize:
+                                          state.settings.size.toDouble(),
+                                      height: 1.42,
+                                      color: p.ink),
+                                ),
+                                const SizedBox(height: 10),
+                                Pressable(
+                                  semanticsLabel: 'Restore thought',
+                                  onTap: () {
+                                    state.store.restore(n.id);
+                                    state.saveNotes();
+                                    state.refresh();
+                                    setState(() {});
+                                    showThoughtsToast(context,
+                                        palette: p,
+                                        message: 'Thought restored');
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 16, vertical: 9),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          p.accent.withValues(alpha: 0.13),
+                                      borderRadius:
+                                          BorderRadius.circular(20),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.restore_rounded,
+                                            size: 17, color: p.accent),
+                                        const SizedBox(width: 7),
+                                        Text('Restore',
+                                            style: TextStyle(
+                                                fontFamily: 'sans-serif',
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600,
+                                                color: p.accent)),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------ lock
+
+class _LockScreen extends StatefulWidget {
+  const _LockScreen({
+    required this.state,
+    required this.palette,
+    required this.onUnlocked,
+  });
+  final AppState state;
+  final Palette palette;
+  final VoidCallback onUnlocked;
+
+  @override
+  State<_LockScreen> createState() => _LockScreenState();
+}
+
+class _LockScreenState extends State<_LockScreen> {
+  String _entered = '';
+  int _shakeCount = 0;
+  Timer? _verifyTimer;
+
+  Palette get p => widget.palette;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.state.settings.biometricEnabled) {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _tryBiometric());
+    }
+  }
+
+  Future<void> _tryBiometric() async {
+    widget.state.suppressNextLock = true;
+    final ok = await PlatformBridge.instance.biometricAuth();
+    widget.state.suppressNextLock = false;
+    if (ok && mounted) {
+      Feel.success();
+      widget.onUnlocked();
+    }
+  }
+
+  void _digit(String d) {
+    if (_entered.length >= 8) return;
+    setState(() => _entered += d);
+    _verifyTimer?.cancel();
+    if (_entered.length >= 8) {
+      _check();
+    } else if (_entered.length >= 4) {
+      // Variable-length PIN with no Enter key: verify after a short
+      // pause, so longer PINs can still be typed.
+      _verifyTimer = Timer(const Duration(milliseconds: 650), _check);
+    }
+  }
+
+  Future<void> _check() async {
+    final entered = _entered;
+    if (entered.length < 4) return;
+    final s = widget.state.settings;
+    final ok = await verifyPinAsync(entered, s.pinSalt, s.pinHash);
+    if (!mounted || _entered != entered) return;
+    if (ok) {
+      Feel.success();
+      widget.onUnlocked();
+    } else {
+      setState(() {
+        _shakeCount++;
+        _entered = '';
+      });
+      Feel.thud();
+    }
+  }
+
+  @override
+  void dispose() {
+    _verifyTimer?.cancel();
+    super.dispose();
+  }
+
+  Widget _key(String label, VoidCallback onTap, {IconData? icon}) {
+    return Pressable(
+      scale: 0.92,
+      onTap: onTap,
+      child: Container(
+        width: 72,
+        height: 72,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: p.field,
+          shape: BoxShape.circle,
+        ),
+        child: icon != null
+            ? Icon(icon, size: 26, color: p.ink)
+            : Text(label,
+                style: TextStyle(
+                    fontFamily: 'sans-serif',
+                    fontSize: 26,
+                    fontWeight: FontWeight.w500,
+                    color: p.ink)),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: p.bg,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const ThoughtsLogo(size: 64),
+                const SizedBox(height: 24),
+                Text('Thoughts is locked',
+                    style: TextStyle(
+                        fontFamily: 'serif',
+                        fontSize: 25,
+                        fontWeight: FontWeight.w600,
+                        color: p.ink)),
+                const SizedBox(height: 8),
+                Text('Enter your PIN',
+                    style: TextStyle(
+                        fontFamily: 'sans-serif',
+                        fontSize: 14,
+                        color: p.muted)),
+                const SizedBox(height: 26),
+                TweenAnimationBuilder<double>(
+                  key: ValueKey<int>(_shakeCount),
+                  tween: Tween<double>(begin: 0, end: 1),
+                  duration: Feel.d(_shakeCount == 0 ? 0 : 380),
+                  builder: (context, t, child) {
+                    final dx = _shakeCount == 0
+                        ? 0.0
+                        : (t < 0.25
+                            ? -8 * (t / 0.25)
+                            : t < 0.5
+                                ? -8 + 16 * ((t - 0.25) / 0.25)
+                                : t < 0.75
+                                    ? 8 - 12 * ((t - 0.5) / 0.25)
+                                    : -4 + 4 * ((t - 0.75) / 0.25));
+                    return Transform.translate(
+                        offset: Offset(dx, 0), child: child);
+                  },
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < 8; i++)
+                        AnimatedContainer(
+                          duration: Feel.d(220),
+                          curve: kSpringCurve,
+                          margin: const EdgeInsets.symmetric(horizontal: 5),
+                          width: i < _entered.length ? 13 : 11,
+                          height: i < _entered.length ? 13 : 11,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: i < _entered.length
+                                ? p.accent
+                                : Colors.transparent,
+                            border: Border.all(
+                                color: i < _entered.length
+                                    ? p.accent
+                                    : p.faint),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 34),
+                for (final row in const [
+                  ['1', '2', '3'],
+                  ['4', '5', '6'],
+                  ['7', '8', '9'],
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final d in row) ...[
+                          _key(d, () => _digit(d)),
+                          if (d != row.last) const SizedBox(width: 22),
+                        ],
+                      ],
+                    ),
+                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.state.settings.biometricEnabled)
+                      _key('', _tryBiometric,
+                          icon: Icons.fingerprint_rounded)
+                    else
+                      const SizedBox(width: 72, height: 72),
+                    const SizedBox(width: 22),
+                    _key('0', () => _digit('0')),
+                    const SizedBox(width: 22),
+                    _key(
+                      '',
+                      () {
+                        _verifyTimer?.cancel();
+                        if (_entered.isNotEmpty) {
+                          setState(() => _entered =
+                              _entered.substring(0, _entered.length - 1));
+                        }
+                      },
+                      icon: Icons.backspace_outlined,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

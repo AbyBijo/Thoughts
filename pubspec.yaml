@@ -1,0 +1,22 @@
+name: thoughts
+description: "Thoughts — a private, on-device notebook. Catch your thoughts. Revisit anytime."
+version: 2.0.0+1
+publish_to: "none"
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+# No third-party dependencies. File access, sharing, links and
+# biometrics go through a native MethodChannel (MainActivity.kt);
+# cryptography is pure Dart in lib/crypto.dart.
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

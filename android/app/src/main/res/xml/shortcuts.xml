@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_thought"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_new"
+        android:shortcutShortLabel="@string/shortcut_new_thought"
+        android:shortcutLongLabel="@string/shortcut_new_thought_long">
+        <intent
+            android:action="com.thoughts.app.NEW_THOUGHT"
+            android:targetPackage="com.thoughts.app"
+            android:targetClass="com.thoughts.app.MainActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

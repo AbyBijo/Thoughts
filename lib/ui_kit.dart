@@ -1,0 +1,909 @@
+// Design system for Thoughts: exact 1.5.1 colours, iOS motion curve,
+// press-scale microinteractions on every tappable, custom sheets,
+// switches and markdown rendering. No Material ripple, no blue
+// highlight anywhere.
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+const Cubic kIosCurve = Cubic(0.32, 0.72, 0, 1);
+const Cubic kSpringCurve = Cubic(0.34, 1.4, 0.64, 1);
+
+class Palette {
+  const Palette({
+    required this.dark,
+    required this.bg,
+    required this.surface,
+    required this.ink,
+    required this.muted,
+    required this.faint,
+    required this.line,
+    required this.accent,
+    required this.accentOn,
+    required this.field,
+    required this.danger,
+  });
+
+  final bool dark;
+  final Color bg;
+  final Color surface;
+  final Color ink;
+  final Color muted;
+  final Color faint;
+  final Color line;
+  final Color accent;
+  final Color accentOn;
+  final Color field;
+  final Color danger;
+
+  static const Palette light = Palette(
+    dark: false,
+    bg: Color(0xFFF2F3EF),
+    surface: Color(0xFFFAFAF7),
+    ink: Color(0xFF1C2420),
+    muted: Color(0xFF6B746F),
+    faint: Color(0xFF9AA39E),
+    line: Color(0xFFDCDFD8),
+    accent: Color(0xFF2F5D55),
+    accentOn: Color(0xFFFFFFFF),
+    field: Color(0xFFEAECE6),
+    danger: Color(0xFFB3473F),
+  );
+
+  static const Palette darkPalette = Palette(
+    dark: true,
+    bg: Color(0xFF111513),
+    surface: Color(0xFF181D1A),
+    ink: Color(0xFFE8EBE6),
+    muted: Color(0xFF9AA39E),
+    faint: Color(0xFF6A726D),
+    line: Color(0xFF262D29),
+    accent: Color(0xFF8DBFB0),
+    accentOn: Color(0xFF0F1A16),
+    field: Color(0xFF1F2522),
+    danger: Color(0xFFE39A92),
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is Palette &&
+      dark == other.dark &&
+      bg == other.bg &&
+      surface == other.surface &&
+      ink == other.ink &&
+      accent == other.accent;
+
+  @override
+  int get hashCode => Object.hash(dark, bg, surface, ink, accent);
+
+  Palette lerpTo(Palette other, double t) => Palette(
+        dark: t < 0.5 ? dark : other.dark,
+        bg: Color.lerp(bg, other.bg, t)!,
+        surface: Color.lerp(surface, other.surface, t)!,
+        ink: Color.lerp(ink, other.ink, t)!,
+        muted: Color.lerp(muted, other.muted, t)!,
+        faint: Color.lerp(faint, other.faint, t)!,
+        line: Color.lerp(line, other.line, t)!,
+        accent: Color.lerp(accent, other.accent, t)!,
+        accentOn: Color.lerp(accentOn, other.accentOn, t)!,
+        field: Color.lerp(field, other.field, t)!,
+        danger: Color.lerp(danger, other.danger, t)!,
+      );
+}
+
+/// Global motion/haptic preferences, updated by the controller.
+class Feel {
+  static bool reduceMotion = false;
+  static bool haptics = true;
+
+  static Duration d(int millis) =>
+      reduceMotion ? Duration.zero : Duration(milliseconds: millis);
+
+  static void tick() {
+    if (haptics) HapticFeedback.selectionClick();
+  }
+
+  static void thud() {
+    if (haptics) HapticFeedback.mediumImpact();
+  }
+
+  static void success() {
+    if (haptics) HapticFeedback.lightImpact();
+  }
+}
+
+String fontFamilyFor(int font) =>
+    font == 1 ? 'sans-serif' : font == 2 ? 'monospace' : 'serif';
+
+/// Every tappable in the app: scales to 0.97 under the finger with a
+/// spring back, optional haptic tick, no ripple.
+class Pressable extends StatefulWidget {
+  const Pressable({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.onLongPress,
+    this.haptic = true,
+    this.scale = 0.97,
+    this.semanticsLabel,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final bool haptic;
+  final double scale;
+  final String? semanticsLabel;
+
+  @override
+  State<Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<Pressable> {
+  bool _down = false;
+
+  void _set(bool v) {
+    if (_down != v && mounted) setState(() => _down = v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: widget.onTap != null,
+      label: widget.semanticsLabel,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => _set(true),
+        onTapUp: (_) => _set(false),
+        onTapCancel: () => _set(false),
+        onTap: widget.onTap == null
+            ? null
+            : () {
+                if (widget.haptic) Feel.tick();
+                widget.onTap!();
+              },
+        onLongPress: widget.onLongPress == null
+            ? null
+            : () {
+                Feel.thud();
+                widget.onLongPress!();
+              },
+        child: AnimatedScale(
+          scale: _down ? widget.scale : 1,
+          duration: Feel.d(_down ? 90 : 260),
+          curve: _down ? Curves.easeOut : kSpringCurve,
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
+/// The Thoughts mark: dark rounded square, three lines, mint dot.
+/// Recreated as vector shapes from the original icon.
+class ThoughtsLogo extends StatelessWidget {
+  const ThoughtsLogo({super.key, this.size = 46});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final bar = Color(0xFFE8EBE6);
+    Widget line(double widthFactor) => Container(
+          width: size * widthFactor,
+          height: size * 0.105,
+          decoration: BoxDecoration(
+            color: bar,
+            borderRadius: BorderRadius.circular(size * 0.03),
+          ),
+        );
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: const Color(0xFF16211C),
+        borderRadius: BorderRadius.circular(size * 0.24),
+      ),
+      child: Padding(
+        padding: EdgeInsets.only(left: size * 0.22, top: size * 0.30),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                line(0.36),
+                SizedBox(width: size * 0.07),
+                Container(
+                  width: size * 0.13,
+                  height: size * 0.13,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF8DBFB0),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: size * 0.11),
+            line(0.56),
+            SizedBox(height: size * 0.11),
+            line(0.30),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Entrance: fade + rise, staggered by index (capped).
+class Entrance extends StatelessWidget {
+  const Entrance({super.key, required this.child, this.index = 0});
+  final Widget child;
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    if (Feel.reduceMotion) return child;
+    final delay = (index.clamp(0, 8)) * 35;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: Duration(milliseconds: 420 + delay),
+      curve: Interval(delay / (420 + delay), 1, curve: kIosCurve),
+      builder: (context, t, child) => Opacity(
+        opacity: t,
+        child: Transform.translate(
+            offset: Offset(0, 14 * (1 - t)), child: child),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Icon that morphs to a check for a moment (copy / send feedback).
+class MorphCheckIcon extends StatelessWidget {
+  const MorphCheckIcon({
+    super.key,
+    required this.icon,
+    required this.checked,
+    required this.color,
+    this.size = 20,
+  });
+  final IconData icon;
+  final bool checked;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: Feel.d(240),
+      transitionBuilder: (child, animation) => ScaleTransition(
+        scale: Tween<double>(begin: 0.6, end: 1)
+            .animate(CurvedAnimation(parent: animation, curve: kSpringCurve)),
+        child: FadeTransition(opacity: animation, child: child),
+      ),
+      child: Icon(
+        checked ? Icons.check_rounded : icon,
+        key: ValueKey<bool>(checked),
+        color: color,
+        size: size,
+      ),
+    );
+  }
+}
+
+/// Star / pin that pops when toggled on.
+class PopIcon extends StatelessWidget {
+  const PopIcon({
+    super.key,
+    required this.icon,
+    required this.active,
+    required this.activeColor,
+    required this.inactiveColor,
+    this.size = 20,
+  });
+  final IconData icon;
+  final bool active;
+  final Color activeColor;
+  final Color inactiveColor;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      key: ValueKey<bool>(active),
+      tween: Tween<double>(begin: active ? 0.5 : 1, end: 1),
+      duration: Feel.d(380),
+      curve: kSpringCurve,
+      builder: (context, scale, child) =>
+          Transform.scale(scale: scale, child: child),
+      child: Icon(icon,
+          color: active ? activeColor : inactiveColor, size: size),
+    );
+  }
+}
+
+class Segmented extends StatelessWidget {
+  const Segmented({
+    super.key,
+    required this.palette,
+    required this.options,
+    required this.selected,
+    required this.onChanged,
+  });
+  final Palette palette;
+  final List<String> options;
+  final int selected;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 42,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: palette.field,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final w = constraints.maxWidth / options.length;
+          return Stack(
+            children: [
+              AnimatedPositioned(
+                duration: Feel.d(320),
+                curve: kIosCurve,
+                left: w * selected,
+                top: 0,
+                bottom: 0,
+                width: w,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    borderRadius: BorderRadius.circular(9),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.08),
+                        blurRadius: 6,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  for (var i = 0; i < options.length; i++)
+                    Expanded(
+                      child: Pressable(
+                        scale: 0.96,
+                        onTap: () => onChanged(i),
+                        child: Center(
+                          child: AnimatedDefaultTextStyle(
+                            duration: Feel.d(220),
+                            style: TextStyle(
+                              fontFamily: 'sans-serif',
+                              fontSize: 14,
+                              fontWeight: i == selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: i == selected
+                                  ? palette.ink
+                                  : palette.muted,
+                            ),
+                            child: Text(options[i]),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class ThoughtsSwitch extends StatelessWidget {
+  const ThoughtsSwitch({
+    super.key,
+    required this.palette,
+    required this.value,
+    required this.onChanged,
+  });
+  final Palette palette;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Pressable(
+      scale: 0.94,
+      onTap: () => onChanged(!value),
+      child: AnimatedContainer(
+        duration: Feel.d(300),
+        curve: kIosCurve,
+        width: 52,
+        height: 32,
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: value ? palette.accent : palette.line,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: AnimatedAlign(
+          duration: Feel.d(320),
+          curve: kSpringCurve,
+          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.15),
+                  blurRadius: 4,
+                  offset: const Offset(0, 1),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class FilterChipPill extends StatelessWidget {
+  const FilterChipPill({
+    super.key,
+    required this.palette,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  final Palette palette;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Pressable(
+      scale: 0.94,
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: Feel.d(260),
+        curve: kIosCurve,
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? palette.accent : palette.field,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontFamily: 'sans-serif',
+            fontSize: 13,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+            color: selected ? palette.accentOn : palette.muted,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Bottom sheet with drag handle; draggable, flick to dismiss.
+Future<T?> showThoughtsSheet<T>(
+  BuildContext context, {
+  required Palette palette,
+  required Widget Function(BuildContext, ScrollController) builder,
+  double initialSize = 0.5,
+}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: Colors.black.withValues(alpha: 0.35),
+    builder: (context) {
+      return DraggableScrollableSheet(
+        initialChildSize: initialSize,
+        minChildSize: 0.25,
+        maxChildSize: 0.92,
+        expand: false,
+        builder: (context, scrollController) {
+          return Container(
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: Column(
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 40,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: palette.line,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+                Expanded(child: builder(context, scrollController)),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
+}
+
+// -------------------------------------------------------------- toast/undo
+
+OverlayEntry? _toastEntry;
+
+void showThoughtsToast(
+  BuildContext context, {
+  required Palette palette,
+  required String message,
+  String? actionLabel,
+  VoidCallback? onAction,
+}) {
+  _toastEntry?.remove();
+  _toastEntry = null;
+  final overlay = Overlay.of(context);
+  late OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (context) => _ToastWidget(
+      palette: palette,
+      message: message,
+      actionLabel: actionLabel,
+      onAction: onAction == null
+          ? null
+          : () {
+              entry.remove();
+              if (_toastEntry == entry) _toastEntry = null;
+              onAction();
+            },
+      onDone: () {
+        if (entry.mounted) entry.remove();
+        if (_toastEntry == entry) _toastEntry = null;
+      },
+    ),
+  );
+  _toastEntry = entry;
+  overlay.insert(entry);
+}
+
+class _ToastWidget extends StatefulWidget {
+  const _ToastWidget({
+    required this.palette,
+    required this.message,
+    required this.onDone,
+    this.actionLabel,
+    this.onAction,
+  });
+  final Palette palette;
+  final String message;
+  final VoidCallback onDone;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  State<_ToastWidget> createState() => _ToastWidgetState();
+}
+
+class _ToastWidgetState extends State<_ToastWidget> {
+  bool _shown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _shown = true);
+    });
+    Future<void>.delayed(const Duration(milliseconds: 4200), () async {
+      if (!mounted) return;
+      setState(() => _shown = false);
+      await Future<void>.delayed(Feel.d(320));
+      widget.onDone();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    return Positioned(
+      left: 20,
+      right: 20,
+      bottom: MediaQuery.of(context).padding.bottom + 96,
+      child: AnimatedSlide(
+        offset: _shown ? Offset.zero : const Offset(0, 0.6),
+        duration: Feel.d(380),
+        curve: kIosCurve,
+        child: AnimatedOpacity(
+          opacity: _shown ? 1 : 0,
+          duration: Feel.d(300),
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              decoration: BoxDecoration(
+                color: p.dark ? const Color(0xFF232B27) : p.ink,
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.22),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.message,
+                      style: TextStyle(
+                        fontFamily: 'sans-serif',
+                        fontSize: 14.5,
+                        color: p.dark ? p.ink : p.surface,
+                      ),
+                    ),
+                  ),
+                  if (widget.actionLabel != null)
+                    Pressable(
+                      onTap: widget.onAction,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 14),
+                        child: Text(
+                          widget.actionLabel!,
+                          style: TextStyle(
+                            fontFamily: 'sans-serif',
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: p.dark
+                                ? p.accent
+                                : const Color(0xFF8DBFB0),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// --------------------------------------------------------------- markdown
+
+class MarkdownText extends StatelessWidget {
+  const MarkdownText({
+    super.key,
+    required this.text,
+    required this.palette,
+    required this.baseStyle,
+    this.enabled = true,
+    this.highlight = '',
+    this.onLink,
+    this.maxLines,
+  });
+
+  final String text;
+  final Palette palette;
+  final TextStyle baseStyle;
+  final bool enabled;
+  final String highlight;
+  final void Function(String url)? onLink;
+  final int? maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled) {
+      return Text.rich(
+        TextSpan(children: _highlightSpans(text, baseStyle)),
+        maxLines: maxLines,
+        overflow: maxLines == null ? null : TextOverflow.ellipsis,
+      );
+    }
+    final blocks = <Widget>[];
+    final lines = text.split('\n');
+    var i = 0;
+    var first = true;
+    while (i < lines.length) {
+      final line = lines[i];
+      Widget block;
+      if (line.trim().startsWith('```')) {
+        final buf = <String>[];
+        i++;
+        while (i < lines.length && !lines[i].trim().startsWith('```')) {
+          buf.add(lines[i]);
+          i++;
+        }
+        i++;
+        block = Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: palette.field,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            buf.join('\n'),
+            style: baseStyle.copyWith(
+                fontFamily: 'monospace', fontSize: (baseStyle.fontSize ?? 17) - 2),
+          ),
+        );
+      } else if (RegExp(r'^\s*([-*_])\1{2,}\s*$').hasMatch(line)) {
+        block = Container(height: 1, color: palette.line);
+        i++;
+      } else if (RegExp(r'^#{1,3}\s+').hasMatch(line)) {
+        final level = line.indexOf(' ');
+        final content = line.substring(level + 1);
+        final size = (baseStyle.fontSize ?? 17) + (level == 1 ? 7 : level == 2 ? 4 : 2);
+        block = Text.rich(TextSpan(
+          children: _inline(content,
+              baseStyle.copyWith(fontSize: size, fontWeight: FontWeight.w700)),
+        ));
+        i++;
+      } else if (line.trimLeft().startsWith('> ')) {
+        final content = line.trimLeft().substring(2);
+        block = Container(
+          padding: const EdgeInsets.only(left: 12),
+          decoration: BoxDecoration(
+            border: Border(
+                left: BorderSide(color: palette.accent, width: 3)),
+          ),
+          child: Text.rich(TextSpan(
+            children: _inline(
+                content,
+                baseStyle.copyWith(
+                    color: palette.muted, fontStyle: FontStyle.italic)),
+          )),
+        );
+        i++;
+      } else if (RegExp(r'^\s*[-*+]\s+').hasMatch(line)) {
+        final content = line.replaceFirst(RegExp(r'^\s*[-*+]\s+'), '');
+        block = Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('•  ',
+                style: baseStyle.copyWith(color: palette.accent)),
+            Expanded(
+                child: Text.rich(
+                    TextSpan(children: _inline(content, baseStyle)))),
+          ],
+        );
+        i++;
+      } else if (RegExp(r'^\s*\d+[.)]\s+').hasMatch(line)) {
+        final match = RegExp(r'^\s*(\d+)[.)]\s+').firstMatch(line)!;
+        final content = line.substring(match.end);
+        block = Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${match.group(1)}.  ',
+                style: baseStyle.copyWith(color: palette.accent)),
+            Expanded(
+                child: Text.rich(
+                    TextSpan(children: _inline(content, baseStyle)))),
+          ],
+        );
+        i++;
+      } else {
+        block = Text.rich(
+          TextSpan(children: _inline(line, baseStyle)),
+          maxLines: maxLines,
+          overflow: maxLines == null ? null : TextOverflow.ellipsis,
+        );
+        i++;
+      }
+      if (!first) blocks.add(const SizedBox(height: 6));
+      first = false;
+      blocks.add(block);
+      if (maxLines != null && blocks.length > 3) break;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: blocks,
+    );
+  }
+
+  List<InlineSpan> _highlightSpans(String text, TextStyle style) {
+    if (highlight.trim().isEmpty) {
+      return <InlineSpan>[TextSpan(text: text, style: style)];
+    }
+    final query = highlight.trim().toLowerCase();
+    final lower = text.toLowerCase();
+    final spans = <InlineSpan>[];
+    var start = 0;
+    while (true) {
+      final idx = lower.indexOf(query, start);
+      if (idx < 0) {
+        if (start < text.length) {
+          spans.add(TextSpan(text: text.substring(start), style: style));
+        }
+        break;
+      }
+      if (idx > start) {
+        spans.add(TextSpan(text: text.substring(start, idx), style: style));
+      }
+      spans.add(TextSpan(
+        text: text.substring(idx, idx + query.length),
+        style: style.copyWith(
+          backgroundColor: palette.accent.withValues(alpha: 0.28),
+          fontWeight: FontWeight.w700,
+        ),
+      ));
+      start = idx + query.length;
+    }
+    return spans;
+  }
+
+  List<InlineSpan> _inline(String text, TextStyle style) {
+    final pattern = RegExp(
+      r'\*\*(.+?)\*\*|~~(.+?)~~|`([^`]+)`|\[([^\]]+)\]\((https?://[^)\s]+)\)|\*(.+?)\*|_([^_]+)_|(https?://[^\s)]+)',
+    );
+    final spans = <InlineSpan>[];
+    var last = 0;
+    for (final m in pattern.allMatches(text)) {
+      if (m.start > last) {
+        spans.addAll(_highlightSpans(text.substring(last, m.start), style));
+      }
+      if (m.group(1) != null) {
+        spans.addAll(_highlightSpans(
+            m.group(1)!, style.copyWith(fontWeight: FontWeight.w700)));
+      } else if (m.group(2) != null) {
+        spans.addAll(_highlightSpans(m.group(2)!,
+            style.copyWith(decoration: TextDecoration.lineThrough)));
+      } else if (m.group(3) != null) {
+        spans.add(TextSpan(
+          text: m.group(3),
+          style: style.copyWith(
+            fontFamily: 'monospace',
+            backgroundColor: palette.field,
+          ),
+        ));
+      } else if (m.group(4) != null) {
+        spans.add(_linkSpan(m.group(4)!, m.group(5)!, style));
+      } else if (m.group(6) != null) {
+        spans.addAll(_highlightSpans(
+            m.group(6)!, style.copyWith(fontStyle: FontStyle.italic)));
+      } else if (m.group(7) != null) {
+        spans.addAll(_highlightSpans(
+            m.group(7)!, style.copyWith(fontStyle: FontStyle.italic)));
+      } else if (m.group(8) != null) {
+        spans.add(_linkSpan(m.group(8)!, m.group(8)!, style));
+      }
+      last = m.end;
+    }
+    if (last < text.length) {
+      spans.addAll(_highlightSpans(text.substring(last), style));
+    }
+    if (spans.isEmpty) spans.add(TextSpan(text: text, style: style));
+    return spans;
+  }
+
+  TextSpan _linkSpan(String label, String url, TextStyle style) {
+    return TextSpan(
+      text: label,
+      style: style.copyWith(
+        color: palette.accent,
+        decoration: TextDecoration.underline,
+        decorationColor: palette.accent.withValues(alpha: 0.5),
+      ),
+      recognizer: TapGestureRecognizer()
+        ..onTap = () {
+          Feel.tick();
+          onLink?.call(url);
+        },
+    );
+  }
+}
