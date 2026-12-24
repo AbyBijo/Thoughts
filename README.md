@@ -72,15 +72,21 @@ Favorites, dates, edits and Recently deleted all come across.
 
 ## Download
 
-CI builds two APKs on every push (GitHub Actions → latest run →
+CI builds four APKs on every push (GitHub Actions → latest run →
 Artifacts):
 
 - `Thoughts-phone-arm64.apk` — recommended for most phones
+- `Thoughts-armeabi-v7a.apk` — older 32-bit ARM phones
+- `Thoughts-x86_64.apk` — x86_64 devices and emulators
 - `Thoughts-universal.apk` — all architectures
 
-These are release-mode builds signed with the debug key for testing
-until release signing secrets are created. They are **not** a
-production release, and no GitHub Release is published yet.
+These are release builds signed with the Thoughts release key.
+Signing secrets live in the `android-release` GitHub Environment
+(`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), entered by the owner
+through the GitHub website; CI fails before building if any is
+missing, so a CI APK is never silently debug-signed. No GitHub
+Release is published by the CI workflow yet.
 
 ## Build from source
 

@@ -33,9 +33,16 @@ class PlatformBridge {
     });
   }
 
+  // Boot-path calls are in-process and answer instantly on a real
+  // device; the timeout only guarantees the splash can never hang
+  // forever if the native side fails to reply.
+  static const Duration _bootTimeout = Duration(seconds: 2);
+
   Future<String?> filesDir() async {
     try {
-      return await _channel.invokeMethod<String>('getFilesDir');
+      return await _channel
+          .invokeMethod<String>('getFilesDir')
+          .timeout(_bootTimeout);
     } catch (_) {
       return null;
     }
@@ -43,7 +50,9 @@ class PlatformBridge {
 
   Future<String?> initialSharedText() async {
     try {
-      return await _channel.invokeMethod<String>('getSharedText');
+      return await _channel
+          .invokeMethod<String>('getSharedText')
+          .timeout(_bootTimeout);
     } catch (_) {
       return null;
     }
@@ -51,7 +60,10 @@ class PlatformBridge {
 
   Future<bool> initialNewThought() async {
     try {
-      return await _channel.invokeMethod<bool>('getNewThought') ?? false;
+      return await _channel
+              .invokeMethod<bool>('getNewThought')
+              .timeout(_bootTimeout) ??
+          false;
     } catch (_) {
       return false;
     }
@@ -99,8 +111,10 @@ class PlatformBridge {
 
   Future<void> setSecure(bool enabled) async {
     try {
-      await _channel.invokeMethod<bool>(
-          'setSecure', <String, Object?>{'enabled': enabled});
+      await _channel
+          .invokeMethod<bool>(
+              'setSecure', <String, Object?>{'enabled': enabled})
+          .timeout(_bootTimeout);
     } catch (_) {}
   }
 

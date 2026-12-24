@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -17,8 +18,13 @@ import 'ui_kit.dart';
 
 const String kVersion = '2.0.0';
 
+String _decodeUtf8(Uint8List bytes) => utf8.decode(bytes);
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Draw behind both system bars; SafeArea keeps content clear and
+  // the AnnotatedRegion below only tints the bar icons.
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   runApp(const ThoughtsApp());
 }
 
@@ -121,6 +127,8 @@ class _ThoughtsAppState extends State<ThoughtsApp>
       initialSize: 0.45,
       builder: (context, scroll) => ListView(
         controller: scroll,
+        keyboardDismissBehavior:
+            ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
         children: [
           Text('Thoughts closed unexpectedly',
@@ -183,12 +191,13 @@ class _ThoughtsAppState extends State<ThoughtsApp>
         final target = state.palette;
         return TweenAnimationBuilder<Palette>(
           tween: _PaletteTween(begin: target, end: target),
-          duration: Feel.d(450),
+          duration: Feel.d(Motion.large),
           curve: kIosCurve,
           builder: (context, palette, _) {
             return MaterialApp(
               title: 'Thoughts',
               debugShowCheckedModeBanner: false,
+              scrollBehavior: const ThoughtsScrollBehavior(),
               theme: ThemeData(
                 brightness:
                     palette.dark ? Brightness.dark : Brightness.light,
@@ -209,14 +218,16 @@ class _ThoughtsAppState extends State<ThoughtsApp>
                   statusBarColor: Colors.transparent,
                   statusBarIconBrightness:
                       palette.dark ? Brightness.light : Brightness.dark,
-                  systemNavigationBarColor: palette.surface,
+                  systemNavigationBarColor: Colors.transparent,
+                  systemNavigationBarDividerColor: Colors.transparent,
+                  systemNavigationBarContrastEnforced: false,
                   systemNavigationBarIconBrightness:
                       palette.dark ? Brightness.light : Brightness.dark,
                 ),
                 child: Stack(
                   children: [
                     AnimatedSwitcher(
-                      duration: Feel.d(500),
+                      duration: Feel.d(Motion.large),
                       switchInCurve: kIosCurve,
                       switchOutCurve: kIosCurve,
                       transitionBuilder: (child, animation) =>
@@ -247,15 +258,32 @@ class _ThoughtsAppState extends State<ThoughtsApp>
                                   palette: palette,
                                 ),
                     ),
-                    if (_locked && _splashDone)
-                      _LockScreen(
-                        state: state,
-                        palette: palette,
-                        onUnlocked: () {
-                          setState(() => _locked = false);
-                          _deliverPending();
-                        },
+                    AnimatedSwitcher(
+                      duration: Feel.d(Motion.medium),
+                      switchInCurve: kIosCurve,
+                      switchOutCurve: kIosCurve,
+                      transitionBuilder: (child, animation) =>
+                          FadeTransition(
+                        opacity: animation,
+                        child: ScaleTransition(
+                          scale: Tween<double>(begin: 1.015, end: 1)
+                              .animate(animation),
+                          child: child,
+                        ),
                       ),
+                      child: (_locked && _splashDone)
+                          ? _LockScreen(
+                              key: const ValueKey<String>('lock'),
+                              state: state,
+                              palette: palette,
+                              onUnlocked: () {
+                                setState(() => _locked = false);
+                                _deliverPending();
+                              },
+                            )
+                          : const SizedBox.shrink(
+                              key: ValueKey<String>('unlocked')),
+                    ),
                   ],
                 ),
               ),
@@ -357,7 +385,15 @@ class _OnboardingPageState extends State<_OnboardingPage> {
     return Scaffold(
       backgroundColor: p.bg,
       body: SafeArea(
-        child: Padding(
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            keyboardDismissBehavior:
+                ScrollViewKeyboardDismissBehavior.onDrag,
+            child: ConstrainedBox(
+              constraints:
+                  BoxConstraints(minHeight: constraints.maxHeight),
+              child: IntrinsicHeight(
+                child: Padding(
           padding: const EdgeInsets.fromLTRB(28, 40, 28, 28),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -410,6 +446,7 @@ class _OnboardingPageState extends State<_OnboardingPage> {
                           fontSize: 17,
                           color: p.ink),
                       decoration: _fieldDecoration(p, 'Your name'),
+                      textInputAction: TextInputAction.done,
                       onSubmitted: (_) => _begin(),
                     ),
                     const SizedBox(height: 16),
@@ -419,6 +456,10 @@ class _OnboardingPageState extends State<_OnboardingPage> {
                 ),
               ),
             ],
+          ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -513,7 +554,11 @@ class _HomePageState extends State<HomePage> {
   final Set<String> _expanded = <String>{};
   String? _copiedId;
   Timer? _copiedTimer;
+  Timer? _sendTimer;
+  Timer? _highlightTimer;
   String? _highlightId;
+
+  int _prevTab = 0;
   bool _resurfaceDismissed = false;
   final Map<String, GlobalKey> _cardKeys = <String, GlobalKey>{};
 
@@ -546,6 +591,8 @@ class _HomePageState extends State<HomePage> {
     _words.dispose();
     _canSend.dispose();
     _copiedTimer?.cancel();
+    _sendTimer?.cancel();
+    _highlightTimer?.cancel();
     super.dispose();
   }
 
@@ -587,7 +634,7 @@ class _HomePageState extends State<HomePage> {
     if (!_listScroll.hasClients) return;
     _listScroll.animateTo(
       _listScroll.position.maxScrollExtent,
-      duration: Feel.d(520),
+      duration: Feel.d(Motion.large),
       curve: kIosCurve,
     );
   }
@@ -651,7 +698,8 @@ class _HomePageState extends State<HomePage> {
       _search.clear();
     });
     Feel.success();
-    Timer(const Duration(milliseconds: 950), () {
+    _sendTimer?.cancel();
+    _sendTimer = Timer(const Duration(milliseconds: 950), () {
       if (mounted) setState(() => _sendChecked = false);
     });
     state.refresh();
@@ -757,6 +805,8 @@ class _HomePageState extends State<HomePage> {
       initialSize: 0.38,
       builder: (context, scroll) => ListView(
         controller: scroll,
+        keyboardDismissBehavior:
+            ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
         children: [
           Text(title,
@@ -832,6 +882,8 @@ class _HomePageState extends State<HomePage> {
       initialSize: 0.5,
       builder: (context, scroll) => ListView(
         controller: scroll,
+        keyboardDismissBehavior:
+            ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
         children: [
           Text(title,
@@ -913,6 +965,8 @@ class _HomePageState extends State<HomePage> {
 
         return ListView(
           controller: scroll,
+        keyboardDismissBehavior:
+            ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.only(top: 14, bottom: 28),
           children: [
             if (n.h.isNotEmpty)
@@ -965,26 +1019,33 @@ class _HomePageState extends State<HomePage> {
             _header(),
             Expanded(
               child: AnimatedSwitcher(
-                duration: Feel.d(380),
+                duration: Feel.d(Motion.medium),
                 switchInCurve: kIosCurve,
                 switchOutCurve: kIosCurve,
-                transitionBuilder: (child, animation) => FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                            begin: const Offset(0.02, 0), end: Offset.zero)
-                        .animate(animation),
-                    child: child,
-                  ),
-                ),
+                transitionBuilder: (child, animation) {
+                  // Spatially coherent: Settings slides in from the
+                  // right, Notes returns from the left.
+                  final fromRight = _tab > _prevTab;
+                  final isIncoming =
+                      (child.key is PageStorageKey) == (_tab == 1);
+                  final dx = (isIncoming == fromRight) ? 0.035 : -0.035;
+                  return FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                              begin: Offset(dx, 0), end: Offset.zero)
+                          .animate(animation),
+                      child: child,
+                    ),
+                  );
+                },
                 child: _tab == 0
                     ? _notesPage(key: const ValueKey<String>('notes'))
-                    : _settingsPage(
-                        key: const ValueKey<String>('settings')),
+                    : _settingsPage(),
               ),
             ),
             AnimatedSize(
-              duration: Feel.d(320),
+              duration: Feel.d(Motion.small),
               curve: kIosCurve,
               child: keyboardUp && _tab == 0
                   ? const SizedBox(width: double.infinity)
@@ -1011,7 +1072,18 @@ class _HomePageState extends State<HomePage> {
                   color: p.muted)),
           const SizedBox(height: 5),
           AnimatedSwitcher(
-            duration: Feel.d(400),
+            duration: Feel.d(Motion.medium),
+            switchInCurve: kIosCurve,
+            switchOutCurve: kIosCurve,
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                        begin: const Offset(0, 0.18), end: Offset.zero)
+                    .animate(animation),
+                child: child,
+              ),
+            ),
             child: Text(
               Fmt.greeting(state.settings.name),
               key: ValueKey<String>(Fmt.greeting(state.settings.name)),
@@ -1036,14 +1108,21 @@ class _HomePageState extends State<HomePage> {
         child: Pressable(
           scale: 0.94,
           semanticsLabel: label,
-          onTap: () => setState(() => _tab = index),
+          selected: selected,
+          onTap: () {
+            if (_tab == index) return;
+            setState(() {
+              _prevTab = _tab;
+              _tab = index;
+            });
+          },
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 AnimatedContainer(
-                  duration: Feel.d(340),
+                  duration: Feel.d(Motion.small),
                   curve: kIosCurve,
                   padding: const EdgeInsets.symmetric(
                       horizontal: 20, vertical: 5),
@@ -1118,16 +1197,30 @@ class _HomePageState extends State<HomePage> {
                       TextStyle(fontFamily: 'sans-serif', color: p.faint),
                   prefixIcon: Icon(Icons.search_rounded,
                       size: 20, color: p.faint),
-                  suffixIcon: _query.isEmpty
-                      ? null
-                      : Pressable(
-                          onTap: () {
-                            _search.clear();
-                            setState(() => _query = '');
-                          },
-                          child: Icon(Icons.close_rounded,
-                              size: 18, color: p.faint),
-                        ),
+                  suffixIcon: AnimatedSwitcher(
+                    duration: Feel.d(Motion.micro),
+                    transitionBuilder: (child, animation) =>
+                        ScaleTransition(
+                      scale: animation,
+                      child: FadeTransition(
+                          opacity: animation, child: child),
+                    ),
+                    child: _query.isEmpty
+                        ? const SizedBox(
+                            key: ValueKey<String>('no-clear'),
+                            width: 18,
+                            height: 18)
+                        : Pressable(
+                            key: const ValueKey<String>('clear'),
+                            semanticsLabel: 'Clear search',
+                            onTap: () {
+                              _search.clear();
+                              setState(() => _query = '');
+                            },
+                            child: Icon(Icons.close_rounded,
+                                size: 18, color: p.faint),
+                          ),
+                  ),
                   filled: true,
                   fillColor: p.field,
                   contentPadding: EdgeInsets.zero,
@@ -1141,7 +1234,10 @@ class _HomePageState extends State<HomePage> {
                         BorderSide(color: p.accent.withValues(alpha: 0.55)),
                   ),
                 ),
+                textInputAction: TextInputAction.search,
                 onChanged: (v) => setState(() => _query = v),
+                onSubmitted: (_) =>
+                    FocusScope.of(context).unfocus(),
               ),
             ),
           ),
@@ -1172,10 +1268,17 @@ class _HomePageState extends State<HomePage> {
 
   Widget _filterChips() {
     final tags = state.store.allTags;
-    if (!_filtering && tags.isEmpty) return const SizedBox.shrink();
-    return SizedBox(
+    final show = _filtering || tags.isNotEmpty;
+    return AnimatedSize(
+      duration: Feel.d(Motion.small),
+      curve: kIosCurve,
+      alignment: Alignment.topCenter,
+      child: !show
+          ? const SizedBox(width: double.infinity)
+          : SizedBox(
       height: 42,
       child: ListView(
+        key: const PageStorageKey<String>('filter-chips'),
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(20, 2, 20, 6),
         children: [
@@ -1228,13 +1331,32 @@ class _HomePageState extends State<HomePage> {
           ],
         ],
       ),
+          ),
     );
   }
 
   Widget _notesList() {
     final visible = _visible;
-    if (visible.isEmpty) {
+    return AnimatedSwitcher(
+      duration: Feel.d(Motion.medium),
+      switchInCurve: kIosCurve,
+      switchOutCurve: kIosCurve,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: SlideTransition(
+          position: Tween<Offset>(
+                  begin: const Offset(0, 0.012), end: Offset.zero)
+              .animate(animation),
+          child: child,
+        ),
+      ),
+      child: visible.isEmpty ? _emptyNotes() : _notesListView(visible),
+    );
+  }
+
+  Widget _emptyNotes() {
       return Center(
+        key: const ValueKey<String>('empty-notes'),
         child: Padding(
           padding: const EdgeInsets.all(40),
           child: Column(
@@ -1266,24 +1388,41 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       );
-    }
-    final resurface =
-        _filtering || _resurfaceDismissed ? null : state.store.resurface();
+  }
+
+  Widget _notesListView(List<Note> visible) {
+    final resurface = _filtering ? null : state.store.resurface();
     final showResurface =
         resurface != null && visible.any((n) => n.id == resurface.id);
     return ListView.builder(
+      key: const PageStorageKey<String>('notes-list'),
       controller: _listScroll,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      // Cards are expensive to build (markdown); keep a generous
+      // cache so fast scrolling stays smooth on mid-range phones.
+      cacheExtent: 900,
       padding: const EdgeInsets.fromLTRB(20, 6, 20, 16),
       itemCount: visible.length + (showResurface ? 1 : 0),
       itemBuilder: (context, index) {
         if (showResurface && index == 0) {
-          return Entrance(child: _resurfaceCard(resurface));
+          // Dismiss collapses smoothly instead of vanishing.
+          return AnimatedSize(
+            duration: Feel.d(Motion.medium),
+            curve: kIosCurve,
+            alignment: Alignment.topCenter,
+            child: _resurfaceDismissed
+                ? const SizedBox(width: double.infinity)
+                : Entrance(
+                    id: 'resurface-${resurface.id}',
+                    child: _resurfaceCard(resurface)),
+          );
         }
         final note = visible[index - (showResurface ? 1 : 0)];
         return Entrance(
           key: ValueKey<String>('entrance-${note.id}'),
           index: index,
-          child: _noteCard(note),
+          id: note.id,
+          child: RepaintBoundary(child: _noteCard(note)),
         );
       },
     );
@@ -1311,11 +1450,13 @@ class _HomePageState extends State<HomePage> {
                 final ctx = key?.currentContext;
                 if (ctx != null) {
                   Scrollable.ensureVisible(ctx,
-                      duration: Feel.d(520),
+                      duration: Feel.d(Motion.large),
                       curve: kIosCurve,
                       alignment: 0.25);
                 }
-                Timer(const Duration(seconds: 2), () {
+                _highlightTimer?.cancel();
+                _highlightTimer =
+                    Timer(const Duration(seconds: 2), () {
                   if (mounted) setState(() => _highlightId = null);
                 });
               },
@@ -1399,6 +1540,8 @@ class _HomePageState extends State<HomePage> {
 
     return Dismissible(
       key: ValueKey<String>('dismiss-${n.id}'),
+      movementDuration: Feel.d(Motion.medium),
+      resizeDuration: Feel.d(Motion.medium),
       background: swipeBg(
           Alignment.centerLeft,
           n.favorite ? Icons.star_border_rounded : Icons.star_rounded,
@@ -1423,6 +1566,7 @@ class _HomePageState extends State<HomePage> {
         return true;
       },
       onDismissed: (_) {
+        Feel.confirm();
         if (_editingId == n.id) _cancelEdit();
         state.store.trashNote(n);
         state.saveNotes();
@@ -1447,7 +1591,7 @@ class _HomePageState extends State<HomePage> {
           onTap: () => _showActions(n),
           onLongPress: () => _showActions(n),
           child: AnimatedContainer(
-            duration: Feel.d(400),
+            duration: Feel.d(Motion.medium),
             curve: kIosCurve,
             padding: const EdgeInsets.fromLTRB(18, 15, 14, 10),
             decoration: BoxDecoration(
@@ -1524,7 +1668,7 @@ class _HomePageState extends State<HomePage> {
                 ),
                 if (n.h.isNotEmpty) const SizedBox(height: 7),
                 AnimatedSize(
-                  duration: Feel.d(420),
+                  duration: Feel.d(Motion.entrance),
                   curve: kIosCurve,
                   alignment: Alignment.topCenter,
                   child: MarkdownText(
@@ -1570,7 +1714,7 @@ class _HomePageState extends State<HomePage> {
                           ),
                           AnimatedRotation(
                             turns: expanded ? 0.5 : 0,
-                            duration: Feel.d(320),
+                            duration: Feel.d(Motion.small),
                             curve: kIosCurve,
                             child: Icon(Icons.expand_more_rounded,
                                 size: 18, color: p.accent),
@@ -1665,6 +1809,7 @@ class _HomePageState extends State<HomePage> {
     Widget tool(String label, VoidCallback onTap, {bool bold = false, bool italic = false}) {
       return Pressable(
         scale: 0.92,
+        semanticsLabel: 'Format: $label',
         onTap: onTap,
         child: Container(
           constraints: const BoxConstraints(minWidth: 42),
@@ -1689,6 +1834,7 @@ class _HomePageState extends State<HomePage> {
     return SizedBox(
       height: 46,
       child: ListView(
+        key: const PageStorageKey<String>('markdown-toolbar'),
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(14, 5, 14, 5),
         children: [
@@ -1729,7 +1875,7 @@ class _HomePageState extends State<HomePage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             AnimatedSize(
-              duration: Feel.d(340),
+              duration: Feel.d(Motion.small),
               curve: kIosCurve,
               alignment: Alignment.bottomCenter,
               child: keyboardUp && _bodyFocus.hasFocus
@@ -1742,7 +1888,7 @@ class _HomePageState extends State<HomePage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   AnimatedSize(
-                    duration: Feel.d(340),
+                    duration: Feel.d(Motion.small),
                     curve: kIosCurve,
                     alignment: Alignment.topCenter,
                     child: _editingId == null
@@ -1769,7 +1915,7 @@ class _HomePageState extends State<HomePage> {
                           ),
                   ),
                   AnimatedSize(
-                    duration: Feel.d(380),
+                    duration: Feel.d(Motion.medium),
                     curve: kIosCurve,
                     alignment: Alignment.topCenter,
                     child: !_headingOpen
@@ -1791,6 +1937,9 @@ class _HomePageState extends State<HomePage> {
                                     color: p.ink),
                                 decoration:
                                     _fieldDecoration(p, 'Heading (optional)'),
+                                textInputAction: TextInputAction.next,
+                                onSubmitted: (_) =>
+                                    _bodyFocus.requestFocus(),
                               ),
                             ),
                           ),
@@ -1813,7 +1962,7 @@ class _HomePageState extends State<HomePage> {
                           height: 48,
                           child: Center(
                             child: AnimatedContainer(
-                              duration: Feel.d(300),
+                              duration: Feel.d(Motion.small),
                               padding: const EdgeInsets.all(7),
                               decoration: BoxDecoration(
                                 color: _headingOpen
@@ -1874,11 +2023,15 @@ class _HomePageState extends State<HomePage> {
                             semanticsLabel: 'Save thought',
                             scale: 0.92,
                             onTap: _submit,
-                            child: AnimatedOpacity(
+                            child: AnimatedScale(
+                              scale: canSend || _sendChecked ? 1 : 0.94,
+                              duration: Feel.d(Motion.small),
+                              curve: kSpringCurve,
+                              child: AnimatedOpacity(
                               opacity: canSend || _sendChecked ? 1 : 0.35,
-                              duration: Feel.d(240),
+                              duration: Feel.d(Motion.micro),
                               child: AnimatedContainer(
-                                duration: Feel.d(300),
+                                duration: Feel.d(Motion.small),
                                 curve: kIosCurve,
                                 width: 48,
                                 height: 48,
@@ -1895,6 +2048,7 @@ class _HomePageState extends State<HomePage> {
                                   ),
                                 ),
                               ),
+                            ),
                             ),
                           );
                         },
@@ -2016,11 +2170,12 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _settingsPage({required Key key}) {
+  Widget _settingsPage() {
     final s = state.settings;
     final trashCount = state.store.trash.length;
     return ListView(
-      key: key,
+      key: const PageStorageKey<String>('settings-list'),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 44),
       children: [
         _section('Appearance'),
@@ -2086,13 +2241,17 @@ class _HomePageState extends State<HomePage> {
                     max: 26,
                     divisions: 12,
                     onChanged: (v) {
-                      s.size = v.round();
-                      state.saveSettings();
+                      final next = v.round();
+                      if (next == s.size) return;
+                      s.size = next;
+                      Feel.select();
+                      state.refresh(); // preview only, no disk yet
                     },
+                    onChangeEnd: (_) => state.saveSettings(),
                   ),
                 ),
                 AnimatedContainer(
-                  duration: Feel.d(300),
+                  duration: Feel.d(Motion.small),
                   width: double.infinity,
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -2301,8 +2460,8 @@ class _HomePageState extends State<HomePage> {
             onTap: () {
               Navigator.of(context).push(
                 PageRouteBuilder<void>(
-                  transitionDuration: Feel.d(420),
-                  reverseTransitionDuration: Feel.d(340),
+                  transitionDuration: Feel.d(Motion.entrance),
+                  reverseTransitionDuration: Feel.d(Motion.small),
                   pageBuilder: (context, animation, secondary) =>
                       _TrashPage(state: state, palette: p),
                   transitionsBuilder:
@@ -2493,6 +2652,10 @@ class _HomePageState extends State<HomePage> {
         }
         return;
       }
+      if (mounted) {
+        showThoughtsToast(context,
+            palette: p, message: 'Preparing encrypted backup…');
+      }
       content = await encryptBackupAsync(content, passphrase);
       name = 'thoughts-${Fmt.fileStamp()}.encrypted.json';
     }
@@ -2560,7 +2723,10 @@ class _HomePageState extends State<HomePage> {
     if (picked == null) return;
     String text;
     try {
-      text = utf8.decode(picked.bytes);
+      // A big backup must not stall the UI while decoding.
+      text = picked.bytes.length > 262144
+          ? await compute(_decodeUtf8, picked.bytes)
+          : utf8.decode(picked.bytes);
     } catch (_) {
       if (mounted) {
         showThoughtsToast(context,
@@ -2576,6 +2742,10 @@ class _HomePageState extends State<HomePage> {
         obscure: true,
       );
       if (passphrase == null) return;
+      if (mounted) {
+        showThoughtsToast(context,
+            palette: p, message: 'Opening encrypted backup…');
+      }
       final plain = await decryptBackupAsync(text, passphrase);
       if (plain == null) {
         if (mounted) {
@@ -2664,6 +2834,8 @@ class _TrashPageState extends State<_TrashPage> {
       initialSize: 0.38,
       builder: (context, scroll) => ListView(
         controller: scroll,
+        keyboardDismissBehavior:
+            ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
         children: [
           Text('Empty Recently deleted?',
@@ -2781,8 +2953,17 @@ class _TrashPageState extends State<_TrashPage> {
               ),
             ),
             Expanded(
-              child: trash.isEmpty
+              child: AnimatedSwitcher(
+                duration: Feel.d(Motion.medium),
+                switchInCurve: kIosCurve,
+                switchOutCurve: kIosCurve,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: child,
+                ),
+                child: trash.isEmpty
                   ? Center(
+                      key: const ValueKey<String>('empty-trash'),
                       child: Padding(
                         padding: const EdgeInsets.all(40),
                         child: Column(
@@ -2812,6 +2993,10 @@ class _TrashPageState extends State<_TrashPage> {
                       ),
                     )
                   : ListView.builder(
+                      key: const PageStorageKey<String>('trash-list'),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      cacheExtent: 700,
                       padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
                       itemCount: trash.length,
                       itemBuilder: (context, index) {
@@ -2819,6 +3004,7 @@ class _TrashPageState extends State<_TrashPage> {
                         return Entrance(
                           key: ValueKey<String>('trash-${n.id}'),
                           index: index,
+                          id: 'trash-${n.id}',
                           child: Container(
                             margin: const EdgeInsets.only(bottom: 12),
                             padding:
@@ -2913,6 +3099,7 @@ class _TrashPageState extends State<_TrashPage> {
                         );
                       },
                     ),
+              ),
             ),
           ],
         ),
@@ -2925,6 +3112,7 @@ class _TrashPageState extends State<_TrashPage> {
 
 class _LockScreen extends StatefulWidget {
   const _LockScreen({
+    super.key,
     required this.state,
     required this.palette,
     required this.onUnlocked,
@@ -3071,7 +3259,7 @@ class _LockScreenState extends State<_LockScreen> {
                     children: [
                       for (var i = 0; i < 8; i++)
                         AnimatedContainer(
-                          duration: Feel.d(220),
+                          duration: Feel.d(Motion.micro),
                           curve: kSpringCurve,
                           margin: const EdgeInsets.symmetric(horizontal: 5),
                           width: i < _entered.length ? 13 : 11,

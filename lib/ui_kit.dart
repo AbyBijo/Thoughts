@@ -2,12 +2,54 @@
 // press-scale microinteractions on every tappable, custom sheets,
 // switches and markdown rendering. No Material ripple, no blue
 // highlight anywhere.
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 const Cubic kIosCurve = Cubic(0.32, 0.72, 0, 1);
 const Cubic kSpringCurve = Cubic(0.34, 1.4, 0.64, 1);
+
+/// One motion vocabulary for the whole app. Every duration in the
+/// UI comes from here (through [Feel.d], which zeroes them under
+/// reduce-motion), so timing feels identical on every screen.
+/// No animation in the app repeats perpetually: everything is a
+/// finite, interruptible transition that settles and stops.
+class Motion {
+  static const int pressIn = 90; // finger down
+  static const int pressOut = 260; // spring back
+  static const int micro = 220; // icon / dot / text state
+  static const int small = 300; // chips, switches, fields
+  static const int medium = 380; // cards, tab switch, toast
+  static const int large = 460; // sheets, page transitions
+  static const int entrance = 420; // staggered rise
+}
+
+/// iOS-like scrolling everywhere: bouncing overscroll, no Android
+/// glow, natural inertia, and drag from touch, mouse or stylus.
+/// Horizontal chip/toolbar lists inherit the same feel.
+class ThoughtsScrollBehavior extends MaterialScrollBehavior {
+  const ThoughtsScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics());
+
+  @override
+  Widget buildOverscrollIndicator(
+          BuildContext context, Widget child, ScrollableDetails details) =>
+      child;
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => <PointerDeviceKind>{
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.stylus,
+        PointerDeviceKind.trackpad,
+      };
+}
 
 class Palette {
   const Palette({
@@ -110,6 +152,12 @@ class Feel {
   static void success() {
     if (haptics) HapticFeedback.lightImpact();
   }
+
+  /// A toggle / segmented / chip changed value.
+  static void select() => tick();
+
+  /// A destructive or committing action landed.
+  static void confirm() => thud();
 }
 
 String fontFamilyFor(int font) =>
@@ -126,6 +174,7 @@ class Pressable extends StatefulWidget {
     this.haptic = true,
     this.scale = 0.97,
     this.semanticsLabel,
+    this.selected,
   });
 
   final Widget child;
@@ -134,6 +183,10 @@ class Pressable extends StatefulWidget {
   final bool haptic;
   final double scale;
   final String? semanticsLabel;
+
+  /// For toggles/chips/segmented options: exposed to accessibility
+  /// services as the selected state.
+  final bool? selected;
 
   @override
   State<Pressable> createState() => _PressableState();
@@ -151,6 +204,9 @@ class _PressableState extends State<Pressable> {
     return Semantics(
       button: widget.onTap != null,
       label: widget.semanticsLabel,
+      selected: widget.selected,
+      onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapDown: (_) => _set(true),
@@ -170,9 +226,16 @@ class _PressableState extends State<Pressable> {
               },
         child: AnimatedScale(
           scale: _down ? widget.scale : 1,
-          duration: Feel.d(_down ? 90 : 260),
+          duration: Feel.d(_down ? Motion.pressIn : Motion.pressOut),
           curve: _down ? Curves.easeOut : kSpringCurve,
-          child: widget.child,
+          child: AnimatedOpacity(
+            // A whisper of dimming under the finger, Apple-style;
+            // the scale alone can feel floaty on large surfaces.
+            opacity: _down ? 0.82 : 1,
+            duration: Feel.d(_down ? Motion.pressIn : Motion.pressOut),
+            curve: kIosCurve,
+            child: widget.child,
+          ),
         ),
       ),
     );
@@ -234,25 +297,52 @@ class ThoughtsLogo extends StatelessWidget {
 }
 
 /// Entrance: fade + rise, staggered by index (capped).
-class Entrance extends StatelessWidget {
-  const Entrance({super.key, required this.child, this.index = 0});
+/// With an [id], it plays once per id for the life of the app:
+/// list items recycled by scrolling never replay it (flicker),
+/// while genuinely new items still rise in.
+class Entrance extends StatefulWidget {
+  const Entrance(
+      {super.key, required this.child, this.index = 0, this.id});
   final Widget child;
   final int index;
+  final String? id;
+
+  static final Set<String> _played = <String>{};
+
+  @override
+  State<Entrance> createState() => _EntranceState();
+}
+
+class _EntranceState extends State<Entrance> {
+  late final bool _animate;
+
+  @override
+  void initState() {
+    super.initState();
+    final id = widget.id;
+    if (id == null) {
+      _animate = true;
+    } else {
+      if (Entrance._played.length > 2000) Entrance._played.clear();
+      _animate = Entrance._played.add(id);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (Feel.reduceMotion) return child;
-    final delay = (index.clamp(0, 8)) * 35;
+    if (Feel.reduceMotion || !_animate) return widget.child;
+    final delay = (widget.index.clamp(0, 8)) * 35;
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: 0, end: 1),
-      duration: Duration(milliseconds: 420 + delay),
-      curve: Interval(delay / (420 + delay), 1, curve: kIosCurve),
+      duration: Duration(milliseconds: Motion.entrance + delay),
+      curve:
+          Interval(delay / (Motion.entrance + delay), 1, curve: kIosCurve),
       builder: (context, t, child) => Opacity(
         opacity: t,
         child: Transform.translate(
             offset: Offset(0, 14 * (1 - t)), child: child),
       ),
-      child: child,
+      child: widget.child,
     );
   }
 }
@@ -274,7 +364,7 @@ class MorphCheckIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AnimatedSwitcher(
-      duration: Feel.d(240),
+      duration: Feel.d(Motion.micro),
       transitionBuilder: (child, animation) => ScaleTransition(
         scale: Tween<double>(begin: 0.6, end: 1)
             .animate(CurvedAnimation(parent: animation, curve: kSpringCurve)),
@@ -311,7 +401,7 @@ class PopIcon extends StatelessWidget {
     return TweenAnimationBuilder<double>(
       key: ValueKey<bool>(active),
       tween: Tween<double>(begin: active ? 0.5 : 1, end: 1),
-      duration: Feel.d(380),
+      duration: Feel.d(Motion.medium),
       curve: kSpringCurve,
       builder: (context, scale, child) =>
           Transform.scale(scale: scale, child: child),
@@ -349,7 +439,7 @@ class Segmented extends StatelessWidget {
           return Stack(
             children: [
               AnimatedPositioned(
-                duration: Feel.d(320),
+                duration: Feel.d(Motion.small),
                 curve: kIosCurve,
                 left: w * selected,
                 top: 0,
@@ -375,10 +465,12 @@ class Segmented extends StatelessWidget {
                     Expanded(
                       child: Pressable(
                         scale: 0.96,
+                        selected: i == selected,
+                        semanticsLabel: options[i],
                         onTap: () => onChanged(i),
                         child: Center(
                           child: AnimatedDefaultTextStyle(
-                            duration: Feel.d(220),
+                            duration: Feel.d(Motion.micro),
                             style: TextStyle(
                               fontFamily: 'sans-serif',
                               fontSize: 14,
@@ -419,9 +511,10 @@ class ThoughtsSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     return Pressable(
       scale: 0.94,
+      selected: value,
       onTap: () => onChanged(!value),
       child: AnimatedContainer(
-        duration: Feel.d(300),
+        duration: Feel.d(Motion.small),
         curve: kIosCurve,
         width: 52,
         height: 32,
@@ -431,7 +524,7 @@ class ThoughtsSwitch extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
         ),
         child: AnimatedAlign(
-          duration: Feel.d(320),
+          duration: Feel.d(Motion.small),
           curve: kSpringCurve,
           alignment: value ? Alignment.centerRight : Alignment.centerLeft,
           child: Container(
@@ -472,9 +565,11 @@ class FilterChipPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return Pressable(
       scale: 0.94,
+      selected: selected,
+      semanticsLabel: label,
       onTap: onTap,
       child: AnimatedContainer(
-        duration: Feel.d(260),
+        duration: Feel.d(Motion.small),
         curve: kIosCurve,
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
         decoration: BoxDecoration(
@@ -507,14 +602,34 @@ Future<T?> showThoughtsSheet<T>(
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.35),
+    // Same curve/duration vocabulary as every other transition;
+    // the sheet rises like an iOS sheet, not a Material one.
+    sheetAnimationStyle: AnimationStyle(
+      duration: Feel.d(Motion.large),
+      reverseDuration: Feel.d(Motion.medium),
+      curve: kIosCurve,
+      reverseCurve: kIosCurve,
+    ),
     builder: (context) {
       return DraggableScrollableSheet(
         initialChildSize: initialSize,
         minChildSize: 0.25,
         maxChildSize: 0.92,
         expand: false,
+        snap: true,
+        snapSizes: <double>[initialSize],
+        // Dragging below the resting size dismisses with the
+        // finger instead of sticking at the minimum extent.
+        shouldCloseOnMinExtent: true,
         builder: (context, scrollController) {
-          return Container(
+          return AnimatedPadding(
+            // Ride up with the keyboard so prompt fields and their
+            // buttons are never covered; animates with the IME.
+            duration: Feel.d(Motion.small),
+            curve: kIosCurve,
+            padding: EdgeInsets.only(
+                bottom: MediaQuery.of(context).viewInsets.bottom),
+            child: Container(
             decoration: BoxDecoration(
               color: palette.surface,
               borderRadius:
@@ -533,6 +648,7 @@ Future<T?> showThoughtsSheet<T>(
                 ),
                 Expanded(child: builder(context, scrollController)),
               ],
+            ),
             ),
           );
         },
@@ -598,6 +714,8 @@ class _ToastWidget extends StatefulWidget {
 
 class _ToastWidgetState extends State<_ToastWidget> {
   bool _shown = false;
+  Timer? _timer;
+  double _dragY = 0;
 
   @override
   void initState() {
@@ -605,12 +723,20 @@ class _ToastWidgetState extends State<_ToastWidget> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) setState(() => _shown = true);
     });
-    Future<void>.delayed(const Duration(milliseconds: 4200), () async {
-      if (!mounted) return;
-      setState(() => _shown = false);
-      await Future<void>.delayed(Feel.d(320));
-      widget.onDone();
-    });
+    _timer = Timer(const Duration(milliseconds: 4200), _dismiss);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _dismiss() async {
+    if (!mounted || !_shown) return;
+    setState(() => _shown = false);
+    await Future<void>.delayed(Feel.d(Motion.small));
+    widget.onDone();
   }
 
   @override
@@ -622,14 +748,35 @@ class _ToastWidgetState extends State<_ToastWidget> {
       bottom: MediaQuery.of(context).padding.bottom + 96,
       child: AnimatedSlide(
         offset: _shown ? Offset.zero : const Offset(0, 0.6),
-        duration: Feel.d(380),
+        duration: Feel.d(Motion.medium),
         curve: kIosCurve,
         child: AnimatedOpacity(
           opacity: _shown ? 1 : 0,
-          duration: Feel.d(300),
+          duration: Feel.d(Motion.small),
           child: Material(
             color: Colors.transparent,
-            child: Container(
+            child: Semantics(
+              liveRegion: true,
+              child: GestureDetector(
+                // Flick or drag the toast away; it follows the
+                // finger and settles back if not dismissed.
+                onVerticalDragUpdate: (details) {
+                  if (details.delta.dy > 0) {
+                    setState(() => _dragY += details.delta.dy);
+                  }
+                },
+                onVerticalDragEnd: (details) {
+                  if (_dragY > 36 ||
+                      (details.primaryVelocity ?? 0) > 320) {
+                    _timer?.cancel();
+                    _dismiss();
+                  } else {
+                    setState(() => _dragY = 0);
+                  }
+                },
+                child: Transform.translate(
+                  offset: Offset(0, _dragY),
+                  child: Container(
               padding:
                   const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
               decoration: BoxDecoration(
@@ -675,6 +822,9 @@ class _ToastWidgetState extends State<_ToastWidget> {
                     ),
                 ],
               ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -685,7 +835,7 @@ class _ToastWidgetState extends State<_ToastWidget> {
 
 // --------------------------------------------------------------- markdown
 
-class MarkdownText extends StatelessWidget {
+class MarkdownText extends StatefulWidget {
   const MarkdownText({
     super.key,
     required this.text,
@@ -706,7 +856,45 @@ class MarkdownText extends StatelessWidget {
   final int? maxLines;
 
   @override
+  State<MarkdownText> createState() => _MarkdownTextState();
+}
+
+class _MarkdownTextState extends State<MarkdownText> {
+  // Compiled once, not per line per rebuild.
+  static final RegExp _hrRe = RegExp(r'^\s*([-*_])\1{2,}\s*$');
+  static final RegExp _headingRe = RegExp(r'^#{1,3}\s+');
+  static final RegExp _bulletRe = RegExp(r'^\s*[-*+]\s+');
+  static final RegExp _numberRe = RegExp(r'^\s*(\d+)[.)]\s+');
+  static final RegExp _inlineRe = RegExp(
+    r'\*\*(.+?)\*\*|~~(.+?)~~|`([^`]+)`|\[([^\]]+)\]\((https?://[^)\s]+)\)|\*(.+?)\*|_([^_]+)_|(https?://[^\s)]+)',
+  );
+
+  final List<TapGestureRecognizer> _recognizers = <TapGestureRecognizer>[];
+
+  String get text => widget.text;
+  Palette get palette => widget.palette;
+  TextStyle get baseStyle => widget.baseStyle;
+  bool get enabled => widget.enabled;
+  String get highlight => widget.highlight;
+  void Function(String url)? get onLink => widget.onLink;
+  int? get maxLines => widget.maxLines;
+
+  @override
+  void dispose() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    // Spans from the previous build are being replaced; their
+    // recognizers must not leak.
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
     if (!enabled) {
       return Text.rich(
         TextSpan(children: _highlightSpans(text, baseStyle)),
@@ -742,10 +930,10 @@ class MarkdownText extends StatelessWidget {
                 fontFamily: 'monospace', fontSize: (baseStyle.fontSize ?? 17) - 2),
           ),
         );
-      } else if (RegExp(r'^\s*([-*_])\1{2,}\s*$').hasMatch(line)) {
+      } else if (_hrRe.hasMatch(line)) {
         block = Container(height: 1, color: palette.line);
         i++;
-      } else if (RegExp(r'^#{1,3}\s+').hasMatch(line)) {
+      } else if (_headingRe.hasMatch(line)) {
         final level = line.indexOf(' ');
         final content = line.substring(level + 1);
         final size = (baseStyle.fontSize ?? 17) + (level == 1 ? 7 : level == 2 ? 4 : 2);
@@ -770,8 +958,8 @@ class MarkdownText extends StatelessWidget {
           )),
         );
         i++;
-      } else if (RegExp(r'^\s*[-*+]\s+').hasMatch(line)) {
-        final content = line.replaceFirst(RegExp(r'^\s*[-*+]\s+'), '');
+      } else if (_bulletRe.hasMatch(line)) {
+        final content = line.replaceFirst(_bulletRe, '');
         block = Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -783,8 +971,8 @@ class MarkdownText extends StatelessWidget {
           ],
         );
         i++;
-      } else if (RegExp(r'^\s*\d+[.)]\s+').hasMatch(line)) {
-        final match = RegExp(r'^\s*(\d+)[.)]\s+').firstMatch(line)!;
+      } else if (_numberRe.hasMatch(line)) {
+        final match = _numberRe.firstMatch(line)!;
         final content = line.substring(match.end);
         block = Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -848,12 +1036,9 @@ class MarkdownText extends StatelessWidget {
   }
 
   List<InlineSpan> _inline(String text, TextStyle style) {
-    final pattern = RegExp(
-      r'\*\*(.+?)\*\*|~~(.+?)~~|`([^`]+)`|\[([^\]]+)\]\((https?://[^)\s]+)\)|\*(.+?)\*|_([^_]+)_|(https?://[^\s)]+)',
-    );
     final spans = <InlineSpan>[];
     var last = 0;
-    for (final m in pattern.allMatches(text)) {
+    for (final m in _inlineRe.allMatches(text)) {
       if (m.start > last) {
         spans.addAll(_highlightSpans(text.substring(last, m.start), style));
       }
@@ -892,6 +1077,12 @@ class MarkdownText extends StatelessWidget {
   }
 
   TextSpan _linkSpan(String label, String url, TextStyle style) {
+    final recognizer = TapGestureRecognizer()
+      ..onTap = () {
+        Feel.tick();
+        onLink?.call(url);
+      };
+    _recognizers.add(recognizer);
     return TextSpan(
       text: label,
       style: style.copyWith(
@@ -899,11 +1090,7 @@ class MarkdownText extends StatelessWidget {
         decoration: TextDecoration.underline,
         decorationColor: palette.accent.withValues(alpha: 0.5),
       ),
-      recognizer: TapGestureRecognizer()
-        ..onTap = () {
-          Feel.tick();
-          onLink?.call(url);
-        },
+      recognizer: recognizer,
     );
   }
 }

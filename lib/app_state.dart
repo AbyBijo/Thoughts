@@ -24,6 +24,12 @@ class AppState extends ChangeNotifier {
 
   Timer? _draftTimer;
 
+  /// Serialises file writes off the UI isolate. Each write is
+  /// queued behind the previous one, so ordering (and therefore
+  /// the atomic tmp+rename guarantee) is preserved while typing,
+  /// saving and deleting never block a frame on disk I/O.
+  Future<void> _writeQueue = Future<void>.value();
+
   Palette get palette {
     final brightness =
         ui.PlatformDispatcher.instance.platformBrightness;
@@ -100,11 +106,13 @@ class AppState extends ChangeNotifier {
   void _atomicWrite(String name, String content) {
     final dir = filesDir;
     if (dir == null) return;
-    try {
-      final tmp = File('$dir/$name.tmp');
-      tmp.writeAsStringSync(content, flush: true);
-      tmp.renameSync('$dir/$name');
-    } catch (_) {}
+    _writeQueue = _writeQueue.then((_) async {
+      try {
+        final tmp = File('$dir/$name.tmp');
+        await tmp.writeAsString(content, flush: true);
+        await tmp.rename('$dir/$name');
+      } catch (_) {}
+    });
   }
 
   void saveNotes() => _atomicWrite('notes.json', store.toJson(null));

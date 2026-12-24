@@ -43,7 +43,21 @@ class Note {
 
   String get plainText => h.isEmpty ? b : '$h\n\n$b';
   int get wordCount => countWords(b);
-  List<String> get tags => extractTags('$h $b');
+
+  // Tag extraction runs a regex over the whole body; filtering and
+  // the chip row ask for it on every rebuild, so cache it against
+  // the exact heading+body it was computed from.
+  String? _tagsSource;
+  List<String> _tagsCache = const <String>[];
+
+  List<String> get tags {
+    final source = '$h $b';
+    if (_tagsSource != source) {
+      _tagsSource = source;
+      _tagsCache = extractTags(source);
+    }
+    return _tagsCache;
+  }
   bool get hasLink => RegExp(r'https?://').hasMatch(b);
 }
 
