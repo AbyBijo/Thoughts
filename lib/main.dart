@@ -970,11 +970,15 @@ class _HomePageState extends State<HomePage> {
                       size: 21,
                       color: destructive ? p.danger : p.accent),
                   const SizedBox(width: 16),
-                  Text(label,
-                      style: TextStyle(
-                          fontFamily: 'sans-serif',
-                          fontSize: 16,
-                          color: destructive ? p.danger : p.ink)),
+                  Expanded(
+                    child: Text(label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontFamily: 'sans-serif',
+                            fontSize: 16,
+                            color: destructive ? p.danger : p.ink)),
+                  ),
                 ],
               ),
             ),
@@ -1505,14 +1509,19 @@ class _HomePageState extends State<HomePage> {
               children: [
                 Icon(Icons.push_pin_rounded, size: 14, color: p.accent),
                 const SizedBox(width: 6),
-                Text(
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 200),
+                  child: Text(
                   'Pinned',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                       fontFamily: 'sans-serif',
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.4,
                       color: p.accent),
+                  ),
                 ),
                 if (pinned.length > 1) ...[
                   const SizedBox(width: 6),
@@ -1602,11 +1611,15 @@ class _HomePageState extends State<HomePage> {
                             color: p.accent),
                       ),
                       const SizedBox(width: 8),
-                      Text(Fmt.day(n.t),
-                          style: TextStyle(
-                              fontFamily: 'sans-serif',
-                              fontSize: 12,
-                              color: p.muted)),
+                      Flexible(
+                        child: Text(Fmt.day(n.t),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontFamily: 'sans-serif',
+                                fontSize: 12,
+                                color: p.muted)),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -1769,25 +1782,36 @@ class _HomePageState extends State<HomePage> {
                             ),
                     ),
                     const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          Fmt.created(n, withTime: settings.showTime),
-                          style: TextStyle(
-                              fontFamily: 'sans-serif',
-                              fontSize: 11.5,
-                              color: p.faint),
-                        ),
-                        if (n.e > 0)
+                    // Capped so a long stamp ellipsizes instead of
+                    // overflowing the header row on narrow phones.
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 180),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
                           Text(
-                            Fmt.edited(n, withTime: settings.showTime),
+                            Fmt.created(n, withTime: settings.showTime),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.end,
                             style: TextStyle(
                                 fontFamily: 'sans-serif',
                                 fontSize: 11.5,
                                 color: p.faint),
                           ),
-                      ],
+                          if (n.e > 0)
+                            Text(
+                              Fmt.edited(n, withTime: settings.showTime),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                  fontFamily: 'sans-serif',
+                                  fontSize: 11.5,
+                                  color: p.faint),
+                            ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -1850,12 +1874,16 @@ class _HomePageState extends State<HomePage> {
                   ),
                 Row(
                   children: [
-                    Text(
-                      '${n.wordCount} ${n.wordCount == 1 ? 'word' : 'words'}',
-                      style: TextStyle(
-                          fontFamily: 'sans-serif',
-                          fontSize: 11.5,
-                          color: p.faint),
+                    Flexible(
+                      child: Text(
+                        '${n.wordCount} ${n.wordCount == 1 ? 'word' : 'words'}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontFamily: 'sans-serif',
+                            fontSize: 11.5,
+                            color: p.faint),
+                      ),
                     ),
                     const Spacer(),
                     Pressable(
@@ -2022,13 +2050,17 @@ class _HomePageState extends State<HomePage> {
                             padding: const EdgeInsets.only(bottom: 8),
                             child: Row(
                               children: [
-                                Text('Editing thought',
-                                    style: TextStyle(
-                                        fontFamily: 'sans-serif',
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: p.accent)),
-                                const Spacer(),
+                                Expanded(
+                                  child: Text('Editing thought',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          fontFamily: 'sans-serif',
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: p.accent)),
+                                ),
+                                const SizedBox(width: 12),
                                 Pressable(
                                   semanticsLabel: 'Cancel editing',
                                   onTap: _cancelEdit,
@@ -2184,12 +2216,23 @@ class _HomePageState extends State<HomePage> {
                     padding: const EdgeInsets.fromLTRB(44, 7, 4, 2),
                     child: Row(
                       children: [
-                        Text('Only on this device',
-                            style: TextStyle(
-                                fontFamily: 'sans-serif',
-                                fontSize: 11.5,
-                                color: p.muted)),
-                        const Spacer(),
+                        // Flexible, not fixed: the two labels together
+                        // are wider than this row at narrow widths /
+                        // large font scales (and in the test font,
+                        // where every glyph is 1em: 26 glyphs at
+                        // 11.5px + letterSpacing overflowed by 22px
+                        // in CI run #21). The left label ellipsizes;
+                        // the word count always stays visible.
+                        Expanded(
+                          child: Text('Only on this device',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontFamily: 'sans-serif',
+                                  fontSize: 11.5,
+                                  color: p.muted)),
+                        ),
+                        const SizedBox(width: 12),
                         ValueListenableBuilder<int>(
                           valueListenable: _words,
                           builder: (context, words, _) => Text(
@@ -2416,13 +2459,19 @@ class _HomePageState extends State<HomePage> {
         _card([
           _settingRow(
             title: 'Your name',
-            trailing: Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: Text(s.name,
-                  style: TextStyle(
-                      fontFamily: 'sans-serif',
-                      fontSize: 14.5,
-                      color: p.muted)),
+            trailing: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 140),
+              child: Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Text(s.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                        fontFamily: 'sans-serif',
+                        fontSize: 14.5,
+                        color: p.muted)),
+              ),
             ),
             onTap: () async {
               final name = await _prompt(
@@ -2619,21 +2668,27 @@ class _HomePageState extends State<HomePage> {
                   children: [
                     const ThoughtsLogo(size: 46),
                     const SizedBox(width: 14),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Thoughts',
-                            style: TextStyle(
-                                fontFamily: 'serif',
-                                fontSize: 24,
-                                fontWeight: FontWeight.w600,
-                                color: p.ink)),
-                        Text('Version $kVersion',
-                            style: TextStyle(
-                                fontFamily: 'sans-serif',
-                                fontSize: 12.5,
-                                color: p.muted)),
-                      ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Thoughts',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontFamily: 'serif',
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.ink)),
+                          Text('Version $kVersion',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontFamily: 'sans-serif',
+                                  fontSize: 12.5,
+                                  color: p.muted)),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -3054,6 +3109,8 @@ class _TrashPageState extends State<_TrashPage> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text('Recently deleted',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             fontFamily: 'serif',
                             fontSize: 26,
@@ -3160,11 +3217,19 @@ class _TrashPageState extends State<_TrashPage> {
                                                       FontWeight.w700,
                                                   color: p.ink)),
                                     ),
-                                    Text(Fmt.deleted(n),
-                                        style: TextStyle(
-                                            fontFamily: 'sans-serif',
-                                            fontSize: 11.5,
-                                            color: p.faint)),
+                                    const SizedBox(width: 12),
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                          maxWidth: 180),
+                                      child: Text(Fmt.deleted(n),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          textAlign: TextAlign.end,
+                                          style: TextStyle(
+                                              fontFamily: 'sans-serif',
+                                              fontSize: 11.5,
+                                              color: p.faint)),
+                                    ),
                                   ],
                                 ),
                                 if (n.h.isNotEmpty)

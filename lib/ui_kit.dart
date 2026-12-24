@@ -481,7 +481,10 @@ class Segmented extends StatelessWidget {
                                   ? palette.ink
                                   : palette.muted,
                             ),
-                            child: Text(options[i]),
+                            child: Text(options[i],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center),
                           ),
                         ),
                       ),
@@ -803,12 +806,16 @@ class _ToastWidgetState extends State<_ToastWidget> {
                     ),
                   ),
                   if (widget.actionLabel != null)
-                    Pressable(
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 140),
+                      child: Pressable(
                       onTap: widget.onAction,
                       child: Padding(
                         padding: const EdgeInsets.only(left: 14),
                         child: Text(
                           widget.actionLabel!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontFamily: 'sans-serif',
                             fontSize: 14.5,
@@ -818,6 +825,7 @@ class _ToastWidgetState extends State<_ToastWidget> {
                                 : const Color(0xFF8DBFB0),
                           ),
                         ),
+                      ),
                       ),
                     ),
                 ],
