@@ -87,7 +87,15 @@ void main() {
     expect(find.text('Pin to top'), findsOneWidget,
         reason: 'action sheet must be open before tapping Pin');
     await tester.tap(find.text('Pin to top'));
+    // A bare pump(duration) elapses fake time and then draws ONE
+    // frame, so the pinned section's AnimatedSize ticker only
+    // starts on that frame and its height is still 0 -- pinned
+    // top and list top then measure exactly equal (196.0 in CI
+    // run #22) even though the layout is correct. Pump a starting
+    // frame first, then advance past the 380 ms animation.
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 700));
+    await tester.pump();
     expectNoException('pinning');
     expect(find.byKey(const ValueKey<String>('pinned-section')),
         findsOneWidget);
@@ -107,13 +115,16 @@ void main() {
       ),
       findsWidgets,
     );
-    final pinnedTop = tester
-        .getTopLeft(find.byKey(const ValueKey<String>('pinned-section')))
-        .dy;
-    final listTop = tester
-        .getTopLeft(find.byKey(const PageStorageKey<String>('notes-list')))
-        .dy;
-    expect(pinnedTop, lessThan(listTop));
+    final pinnedRect =
+        tester.getRect(find.byKey(const ValueKey<String>('pinned-section')));
+    final listRect = tester
+        .getRect(find.byKey(const PageStorageKey<String>('notes-list')));
+    // Settled geometry: the section has real height, sits strictly
+    // above the list, and its bottom edge (the hairline border) is
+    // exactly the list's top edge -- adjacent, never overlapping.
+    expect(pinnedRect.height, greaterThan(0));
+    expect(pinnedRect.top, lessThan(listRect.top));
+    expect(pinnedRect.bottom, lessThanOrEqualTo(listRect.top + 0.5));
     // And the card is no longer inside the scrolling list at all:
     // pinned means fixed above it, not merely sorted first.
     expect(
