@@ -1,5 +1,14 @@
 name: Thoughts CI
 
+# Signed release builds. Signing material comes only from the
+# android-release environment secrets, entered by the owner through
+# the GitHub website:
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+#   ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# The workflow fails before building if any secret is missing, so a
+# CI APK is never silently debug-signed. No GitHub Release is
+# published by this workflow; APKs are run artifacts only.
+
 on:
   push:
     branches: [main]
@@ -18,6 +27,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    environment: android-release
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -27,6 +42,43 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Prepare release keystore
+        run: |
+          umask 077
+          missing=""
+          [ -z "$ANDROID_KEYSTORE_BASE64" ] && missing="$missing ANDROID_KEYSTORE_BASE64"
+          [ -z "$ANDROID_KEYSTORE_PASSWORD" ] && missing="$missing ANDROID_KEYSTORE_PASSWORD"
+          [ -z "$ANDROID_KEY_ALIAS" ] && missing="$missing ANDROID_KEY_ALIAS"
+          [ -z "$ANDROID_KEY_PASSWORD" ] && missing="$missing ANDROID_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing signing secrets in android-release environment:$missing"
+            echo "Add them in GitHub: Settings > Environments > android-release > Environment secrets, then re-run."
+            exit 1
+          fi
+          # Tolerate paste artefacts without printing values: strip
+          # whitespace and an exact leading label if one was pasted.
+          CLEAN_B64=$(printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d ' \t\r\n' | sed -e 's/^ANDROID_KEYSTORE_BASE64=//' -e 's/^keystore_base64=//' -e 's/^keystore_b64=//')
+          CLEAN_STORE_PW=$(printf '%s' "$ANDROID_KEYSTORE_PASSWORD" | tr -d '\r\n' | sed -e 's/^ANDROID_KEYSTORE_PASSWORD=//' -e 's/^keystore_password=//' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+          CLEAN_KEY_PW=$(printf '%s' "$ANDROID_KEY_PASSWORD" | tr -d '\r\n' | sed -e 's/^ANDROID_KEY_PASSWORD=//' -e 's/^key_password=//' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+          CLEAN_ALIAS=$(printf '%s' "$ANDROID_KEY_ALIAS" | tr -d ' \r\n' | sed -e 's/^ANDROID_KEY_ALIAS=//' -e 's/^key_alias=//')
+          if ! printf '%s' "$CLEAN_B64" | base64 -d > android/app/thoughts-release.jks; then
+            echo "::error::Stage failed: base64 decoding of ANDROID_KEYSTORE_BASE64"
+            exit 1
+          fi
+          chmod 600 android/app/thoughts-release.jks
+          cat > android/key.properties <<EOF
+          storePassword=$CLEAN_STORE_PW
+          keyPassword=$CLEAN_KEY_PW
+          keyAlias=$CLEAN_ALIAS
+          storeFile=$PWD/android/app/thoughts-release.jks
+          EOF
+          chmod 600 android/key.properties
+          if ! keytool -list -keystore android/app/thoughts-release.jks -storepass "$CLEAN_STORE_PW" -alias "$CLEAN_ALIAS" > /dev/null 2>&1; then
+            echo "::error::Stage failed: keytool validation (check ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS)"
+            exit 1
+          fi
+          echo "Release keystore prepared and validated."
 
       - name: Set up Flutter 3.50.3
         uses: subosito/flutter-action@v2
@@ -42,12 +94,14 @@ jobs:
         with:
           gradle-version: "9.5.0"
 
+      # Must run before any Gradle invocation: pub get creates
+      # android/local.properties, which settings.gradle.kts reads.
+      - name: Install dependencies
+        run: flutter pub get
+
       - name: Generate Gradle wrapper
         working-directory: android
         run: gradle wrapper --gradle-version 9.5.0
-
-      - name: Install dependencies
-        run: flutter pub get
 
       - name: Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
@@ -55,12 +109,7 @@ jobs:
       - name: Test
         run: flutter test
 
-      # Release-mode, debug-signed test builds until the owner
-      # creates release signing secrets. NOT a production release;
-      # no GitHub Release is published by this workflow.
-      - name: Build phone APK (arm64, release mode, test-signed)
-        env:
-          THOUGHTS_TEST_RELEASE: "1"
+      - name: Build phone APK (arm64, release, signed)
         run: flutter build apk --release --split-per-abi --target-platform android-arm64
 
       - name: Rename phone APK
@@ -74,9 +123,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Build universal APK (release mode, test-signed)
-        env:
-          THOUGHTS_TEST_RELEASE: "1"
+      - name: Build universal APK (release, signed)
         run: flutter build apk --release
 
       - name: Rename universal APK
