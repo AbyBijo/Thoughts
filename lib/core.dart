@@ -335,7 +335,8 @@ class Settings {
     this.name = '',
     this.theme = 0, // 0 system, 1 light, 2 dark
     this.font = 0, // 0 serif, 1 sans, 2 mono
-    this.size = 17,
+    this.size = 15,
+    this.sizeMigrated15 = true,
     this.markdown = true,
     this.showTime = true,
     this.confirmDelete = true,
@@ -353,6 +354,13 @@ class Settings {
   int theme;
   int font;
   int size;
+
+  /// One-time migration marker: the old default text size was 17,
+  /// the new default is 15. A stored 17 from before this flag
+  /// existed is moved to 15 exactly once on load; after that the
+  /// flag is persisted, so a size the owner later chooses
+  /// deliberately (including 17 again) is never overridden.
+  bool sizeMigrated15;
   bool markdown;
   bool showTime;
   bool confirmDelete;
@@ -372,6 +380,7 @@ class Settings {
         'theme': theme,
         'font': font,
         'size': size,
+        'sizeMigrated15': sizeMigrated15,
         'markdown': markdown,
         'showTime': showTime,
         'confirmDelete': confirmDelete,
@@ -384,12 +393,20 @@ class Settings {
         'pinHash': pinHash,
       };
 
-  static Settings fromJson(Map<dynamic, dynamic> j) => Settings(
+  static Settings fromJson(Map<dynamic, dynamic> j) {
+    var size = (j['size'] as num?)?.toInt() ?? 15;
+    // One-time migration: settings saved before the flag existed
+    // carry the old 17 default; move it to the new 15 default.
+    // The flag is then persisted on the next save, so this never
+    // runs twice and never overrides a deliberate later choice.
+    if (j['sizeMigrated15'] != true && size == 17) size = 15;
+    return Settings(
         onboarded: j['onboarded'] == true,
         name: (j['name'] as String?) ?? '',
         theme: (j['theme'] as num?)?.toInt() ?? 0,
         font: (j['font'] as num?)?.toInt() ?? 0,
-        size: (j['size'] as num?)?.toInt() ?? 17,
+        size: size,
+        sizeMigrated15: true,
         markdown: j['markdown'] != false,
         showTime: j['showTime'] != false,
         confirmDelete: j['confirmDelete'] != false,
@@ -401,6 +418,7 @@ class Settings {
         pinSalt: (j['pinSalt'] as String?) ?? '',
         pinHash: (j['pinHash'] as String?) ?? '',
       );
+  }
 }
 
 class Draft {

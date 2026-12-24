@@ -1,5 +1,7 @@
 # Thoughts
 
+<img src="docs/icon.png" width="96" alt="Thoughts icon" />
+
 **Catch your thoughts. Revisit anytime.**
 
 A private, on-device notebook for Android. No account, no cloud, no

@@ -1394,37 +1394,138 @@ class _HomePageState extends State<HomePage> {
     final resurface = _filtering ? null : state.store.resurface();
     final showResurface =
         resurface != null && visible.any((n) => n.id == resurface.id);
-    return ListView.builder(
-      key: const PageStorageKey<String>('notes-list'),
-      controller: _listScroll,
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      // Cards are expensive to build (markdown); keep a generous
-      // cache so fast scrolling stays smooth on mid-range phones.
-      cacheExtent: 900,
-      padding: const EdgeInsets.fromLTRB(20, 6, 20, 16),
-      itemCount: visible.length + (showResurface ? 1 : 0),
-      itemBuilder: (context, index) {
-        if (showResurface && index == 0) {
-          // Dismiss collapses smoothly instead of vanishing.
-          return AnimatedSize(
-            duration: Feel.d(Motion.medium),
-            curve: kIosCurve,
-            alignment: Alignment.topCenter,
-            child: _resurfaceDismissed
-                ? const SizedBox(width: double.infinity)
-                : Entrance(
-                    id: 'resurface-${resurface.id}',
-                    child: _resurfaceCard(resurface)),
-          );
-        }
-        final note = visible[index - (showResurface ? 1 : 0)];
-        return Entrance(
-          key: ValueKey<String>('entrance-${note.id}'),
-          index: index,
-          id: note.id,
-          child: RepaintBoundary(child: _noteCard(note)),
+    // Pinned thoughts stay fixed at the top while the rest scroll
+    // beneath them -- pinning means "always in sight", not merely
+    // "sorted first". In the Pinned-only filter view everything
+    // visible is pinned, so it all goes in the normal scrolling
+    // list instead of a capped section (no duplication).
+    final pinned = _pinnedOnly
+        ? const <Note>[]
+        : visible.where((n) => n.pinned).toList();
+    final scrolling = _pinnedOnly
+        ? visible
+        : visible.where((n) => !n.pinned).toList();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Cap the pinned section so many pinned thoughts can never
+        // eat the screen; beyond the cap it scrolls internally.
+        final pinnedCap =
+            (constraints.maxHeight * 0.42).clamp(150.0, 340.0);
+        return Column(
+          children: [
+            AnimatedSize(
+              duration: Feel.d(Motion.medium),
+              curve: kIosCurve,
+              alignment: Alignment.topCenter,
+              child: pinned.isEmpty
+                  ? const SizedBox(width: double.infinity)
+                  : _pinnedSection(pinned, pinnedCap),
+            ),
+            Expanded(
+              child: ListView.builder(
+                key: const PageStorageKey<String>('notes-list'),
+                controller: _listScroll,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                // Cards are expensive to build (markdown); keep a
+                // generous cache so fast scrolling stays smooth on
+                // mid-range phones.
+                cacheExtent: 900,
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 16),
+                itemCount: scrolling.length + (showResurface ? 1 : 0),
+                itemBuilder: (context, index) {
+                  if (showResurface && index == 0) {
+                    // Dismiss collapses smoothly instead of vanishing.
+                    return AnimatedSize(
+                      duration: Feel.d(Motion.medium),
+                      curve: kIosCurve,
+                      alignment: Alignment.topCenter,
+                      child: _resurfaceDismissed
+                          ? const SizedBox(width: double.infinity)
+                          : Entrance(
+                              id: 'resurface-${resurface.id}',
+                              child: _resurfaceCard(resurface)),
+                    );
+                  }
+                  final note = scrolling[index - (showResurface ? 1 : 0)];
+                  return Entrance(
+                    key: ValueKey<String>('entrance-${note.id}'),
+                    index: index,
+                    id: note.id,
+                    child: RepaintBoundary(child: _noteCard(note)),
+                  );
+                },
+              ),
+            ),
+          ],
         );
       },
+    );
+  }
+
+  /// The fixed pinned section: same cards, same interactions
+  /// (tap, long-press, swipe, copy, favorite, unpin), capped in
+  /// height with its own internal scrolling.
+  Widget _pinnedSection(List<Note> pinned, double maxHeight) {
+    return Container(
+      key: const ValueKey<String>('pinned-section'),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: p.line)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 8, 20, 8),
+            child: Row(
+              children: [
+                Icon(Icons.push_pin_rounded, size: 14, color: p.accent),
+                const SizedBox(width: 6),
+                Text(
+                  'Pinned',
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.4,
+                      color: p.accent),
+                ),
+                if (pinned.length > 1) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    '${pinned.length}',
+                    style: TextStyle(
+                        fontFamily: 'sans-serif',
+                        fontSize: 12,
+                        color: p.muted),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: ListView.builder(
+              key: const PageStorageKey<String>('pinned-list'),
+              shrinkWrap: true,
+              keyboardDismissBehavior:
+                  ScrollViewKeyboardDismissBehavior.onDrag,
+              cacheExtent: 900,
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+              itemCount: pinned.length,
+              itemBuilder: (context, index) {
+                final note = pinned[index];
+                return Entrance(
+                  key: ValueKey<String>('entrance-${note.id}'),
+                  index: index,
+                  id: note.id,
+                  child: RepaintBoundary(child: _noteCard(note)),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -2220,7 +2321,7 @@ class _HomePageState extends State<HomePage> {
                               fontSize: 15.5,
                               color: p.ink)),
                     ),
-                    Text('${s.size} pt',
+                    Text('${s.size} px',
                         style: TextStyle(
                             fontFamily: 'sans-serif',
                             fontSize: 14,

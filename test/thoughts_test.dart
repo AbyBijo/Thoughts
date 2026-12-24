@@ -264,6 +264,29 @@ void main() {
       expect(restored.lockEnabled, isTrue);
       expect(Settings().markdown, isTrue);
       expect(Settings().lockEnabled, isFalse);
+      expect(Settings().size, 15);
+    });
+
+    test('text size default 15, old 17 migrates once only', () {
+      // Settings saved before the migration flag existed, carrying
+      // the old 17 default, move to 15 on load.
+      final migrated = Settings.fromJson(<String, Object?>{'size': 17});
+      expect(migrated.size, 15);
+      expect(migrated.sizeMigrated15, isTrue);
+      // Missing size falls back to the new default.
+      expect(Settings.fromJson(<String, Object?>{}).size, 15);
+      // A deliberate later choice of 17 (flag already persisted)
+      // is never overridden.
+      final deliberate = Settings.fromJson(
+          <String, Object?>{'size': 17, 'sizeMigrated15': true});
+      expect(deliberate.size, 17);
+      // Other stored sizes are untouched either way.
+      expect(Settings.fromJson(<String, Object?>{'size': 20}).size, 20);
+      // Round trip preserves size and flag.
+      final restored = Settings.fromJson(
+          jsonDecode(jsonEncode(migrated.toJson())) as Map);
+      expect(restored.size, 15);
+      expect(restored.sizeMigrated15, isTrue);
     });
   });
 }

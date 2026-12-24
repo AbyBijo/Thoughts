@@ -927,7 +927,7 @@ class _MarkdownTextState extends State<MarkdownText> {
           child: Text(
             buf.join('\n'),
             style: baseStyle.copyWith(
-                fontFamily: 'monospace', fontSize: (baseStyle.fontSize ?? 17) - 2),
+                fontFamily: 'monospace', fontSize: (baseStyle.fontSize ?? 15) - 2),
           ),
         );
       } else if (_hrRe.hasMatch(line)) {
@@ -936,7 +936,7 @@ class _MarkdownTextState extends State<MarkdownText> {
       } else if (_headingRe.hasMatch(line)) {
         final level = line.indexOf(' ');
         final content = line.substring(level + 1);
-        final size = (baseStyle.fontSize ?? 17) + (level == 1 ? 7 : level == 2 ? 4 : 2);
+        final size = (baseStyle.fontSize ?? 15) + (level == 1 ? 7 : level == 2 ? 4 : 2);
         block = Text.rich(TextSpan(
           children: _inline(content,
               baseStyle.copyWith(fontSize: size, fontWeight: FontWeight.w700)),

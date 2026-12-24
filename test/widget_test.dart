@@ -70,10 +70,47 @@ void main() {
     expectNoException('saving a thought');
     expect(find.textContaining('First thought'), findsWidgets);
 
-    // Drain the send-check timer (950 ms) and stop the cursor
-    // blink, so no timer is left pending at test end.
+    // Pin it: the thought must move into the fixed pinned section
+    // above/outside the scrolling notes list, not just sort first.
+    expect(find.byKey(const ValueKey<String>('pinned-section')),
+        findsNothing);
+    await tester.longPress(find.textContaining('First thought').first);
+    await tester.pump(const Duration(milliseconds: 700));
+    expectNoException('long-press sheet');
+    await tester.tap(find.text('Pin to top'));
+    await tester.pump(const Duration(milliseconds: 700));
+    expectNoException('pinning');
+    expect(find.byKey(const ValueKey<String>('pinned-section')),
+        findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('pinned-section')),
+        matching: find.text('Pinned'),
+      ),
+      findsOneWidget,
+    );
+    // The pinned card lives inside the pinned section, and the
+    // scrolling list is a separate ListView below it.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('pinned-section')),
+        matching: find.textContaining('First thought'),
+      ),
+      findsWidgets,
+    );
+    final pinnedTop = tester
+        .getTopLeft(find.byKey(const ValueKey<String>('pinned-section')))
+        .dy;
+    final listTop = tester
+        .getTopLeft(find.byKey(const PageStorageKey<String>('notes-list')))
+        .dy;
+    expect(pinnedTop, lessThan(listTop));
+
+    // Drain the send-check timer (950 ms), the pin toast timer
+    // (4200 ms) and stop the cursor blink, so no timer is left
+    // pending at test end.
     tester.binding.focusManager.primaryFocus?.unfocus();
-    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump(const Duration(milliseconds: 5000));
     expectNoException('teardown drain');
   });
 }
