@@ -51,6 +51,12 @@ class _ThoughtsAppState extends State<ThoughtsApp>
   String? _pendingShared;
   bool _pendingNewThought = false;
   bool _crashShown = false;
+  // Previous error handlers, chained (never swallowed) and
+  // restored on dispose. Replacing FlutterError.onError outright
+  // hid layout errors from the test binding in CI run #20:
+  // takeException() saw nothing while frames kept erroring.
+  void Function(FlutterErrorDetails)? _prevFlutterOnError;
+  bool Function(Object, StackTrace)? _prevDispatcherOnError;
 
   @override
   void initState() {
@@ -73,13 +79,23 @@ class _ThoughtsAppState extends State<ThoughtsApp>
         _pendingNewThought = true;
       }
     };
+    _prevFlutterOnError = FlutterError.onError;
     FlutterError.onError = (details) {
       state.writeCrash('${details.exception}\n${details.stack}');
-      FlutterError.presentError(details);
+      // Chain, don't swallow: in production the previous handler
+      // is the default presenter; in tests it is the binding's
+      // recorder, so errors surface immediately and named.
+      final prev = _prevFlutterOnError;
+      if (prev != null) {
+        prev(details);
+      } else {
+        FlutterError.presentError(details);
+      }
     };
+    _prevDispatcherOnError = ui.PlatformDispatcher.instance.onError;
     ui.PlatformDispatcher.instance.onError = (error, stack) {
       state.writeCrash('$error\n$stack');
-      return true;
+      return _prevDispatcherOnError?.call(error, stack) ?? true;
     };
     _boot();
   }
@@ -180,6 +196,8 @@ class _ThoughtsAppState extends State<ThoughtsApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    FlutterError.onError = _prevFlutterOnError;
+    ui.PlatformDispatcher.instance.onError = _prevDispatcherOnError;
     super.dispose();
   }
 
@@ -1472,7 +1490,13 @@ class _HomePageState extends State<HomePage> {
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: p.line)),
       ),
+      // mainAxisSize.min is load-bearing: this Column sits inside
+      // AnimatedSize inside the outer Column, so it is laid out
+      // with unbounded height. The default MainAxisSize.max would
+      // try to be infinitely tall and throw a layout error every
+      // frame (that is what hung CI run #20's widget test).
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(

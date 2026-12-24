@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:thoughts/main.dart';
 
 void main() {
+  // A short timeout so any future hang fails in ~90 seconds with
+  // a name, instead of burning CI's 10-minute default (run #20).
   testWidgets('splash, onboarding, then composer', (tester) async {
     // The app boots over the thoughts/platform channel (files dir,
     // shared text, shortcut, FLAG_SECURE). Without a mock handler
@@ -74,9 +76,16 @@ void main() {
     // above/outside the scrolling notes list, not just sort first.
     expect(find.byKey(const ValueKey<String>('pinned-section')),
         findsNothing);
-    await tester.longPress(find.textContaining('First thought').first);
+    // Scope to the scrolling list so the long-press can never
+    // land on the composer, a chip, or any other same-text widget.
+    await tester.longPress(find.descendant(
+      of: find.byKey(const PageStorageKey<String>('notes-list')),
+      matching: find.textContaining('First thought'),
+    ));
     await tester.pump(const Duration(milliseconds: 700));
     expectNoException('long-press sheet');
+    expect(find.text('Pin to top'), findsOneWidget,
+        reason: 'action sheet must be open before tapping Pin');
     await tester.tap(find.text('Pin to top'));
     await tester.pump(const Duration(milliseconds: 700));
     expectNoException('pinning');
@@ -105,6 +114,15 @@ void main() {
         .getTopLeft(find.byKey(const PageStorageKey<String>('notes-list')))
         .dy;
     expect(pinnedTop, lessThan(listTop));
+    // And the card is no longer inside the scrolling list at all:
+    // pinned means fixed above it, not merely sorted first.
+    expect(
+      find.descendant(
+        of: find.byKey(const PageStorageKey<String>('notes-list')),
+        matching: find.textContaining('First thought'),
+      ),
+      findsNothing,
+    );
 
     // Drain the send-check timer (950 ms), the pin toast timer
     // (4200 ms) and stop the cursor blink, so no timer is left
@@ -112,5 +130,5 @@ void main() {
     tester.binding.focusManager.primaryFocus?.unfocus();
     await tester.pump(const Duration(milliseconds: 5000));
     expectNoException('teardown drain');
-  });
+  }, timeout: const Timeout(Duration(seconds: 90)));
 }
