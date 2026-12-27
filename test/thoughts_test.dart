@@ -289,4 +289,152 @@ void main() {
       expect(restored.sizeMigrated15, isTrue);
     });
   });
+
+  group('greeting periods (2.5)', () {
+    test('defaults reproduce the pre-2.5 greeting exactly', () {
+      final periods = defaultGreetingPeriods();
+      expect(resolveGreeting(periods, 'Aby', hour: 0), 'Still up, Aby');
+      expect(resolveGreeting(periods, 'Aby', hour: 4), 'Still up, Aby');
+      expect(resolveGreeting(periods, 'Aby', hour: 5), 'Good morning, Aby');
+      expect(resolveGreeting(periods, 'Aby', hour: 11), 'Good morning, Aby');
+      expect(resolveGreeting(periods, 'Aby', hour: 12),
+          'Good afternoon, Aby');
+      expect(resolveGreeting(periods, 'Aby', hour: 16),
+          'Good afternoon, Aby');
+      expect(resolveGreeting(periods, 'Aby', hour: 17), 'Good evening, Aby');
+      expect(resolveGreeting(periods, 'Aby', hour: 23), 'Good evening, Aby');
+      expect(resolveGreeting(periods, '', hour: 9), 'Good morning');
+    });
+
+    test('period wrapping midnight covers both sides', () {
+      final periods = [
+        GreetingPeriod(
+            label: 'Late', startHour: 22, endHour: 5, text: 'Night owl, {name}'),
+      ];
+      expect(resolveGreeting(periods, 'Aby', hour: 22), 'Night owl, Aby');
+      expect(resolveGreeting(periods, 'Aby', hour: 23), 'Night owl, Aby');
+      expect(resolveGreeting(periods, 'Aby', hour: 0), 'Night owl, Aby');
+      expect(resolveGreeting(periods, 'Aby', hour: 4), 'Night owl, Aby');
+      // 5 is outside (end exclusive): gap falls back to standard.
+      expect(resolveGreeting(periods, 'Aby', hour: 5), 'Good morning, Aby');
+    });
+
+    test('overlap: first matching period wins', () {
+      final periods = [
+        GreetingPeriod(
+            label: 'Focus', startHour: 9, endHour: 11, text: 'Focus, {name}'),
+        GreetingPeriod(
+            label: 'Morning',
+            startHour: 5,
+            endHour: 12,
+            text: 'Good morning, {name}'),
+      ];
+      expect(resolveGreeting(periods, 'Aby', hour: 10), 'Focus, Aby');
+      expect(resolveGreeting(periods, 'Aby', hour: 8), 'Good morning, Aby');
+    });
+
+    test('gap falls back, never blank; whole-day period', () {
+      final gap = [
+        GreetingPeriod(
+            label: 'Only', startHour: 9, endHour: 10, text: 'Only, {name}'),
+      ];
+      expect(resolveGreeting(gap, 'Aby', hour: 15), 'Good afternoon, Aby');
+      expect(resolveGreeting(const [], 'Aby', hour: 15),
+          'Good afternoon, Aby');
+      final allDay = [
+        GreetingPeriod(
+            label: 'All', startHour: 8, endHour: 8, text: 'Hello, {name}'),
+      ];
+      expect(resolveGreeting(allDay, 'Aby', hour: 3), 'Hello, Aby');
+      expect(resolveGreeting(allDay, 'Aby', hour: 20), 'Hello, Aby');
+    });
+
+    test('{name} rendering with and without a name', () {
+      expect(renderGreetingText('Hi {name}, welcome', 'Aby'),
+          'Hi Aby, welcome');
+      expect(renderGreetingText('Good morning, {name}', ''), 'Good morning');
+      expect(renderGreetingText('{name}, good morning', ''), 'good morning');
+      expect(renderGreetingText('Hello', 'Aby'), 'Hello');
+    });
+
+    test('hour labels', () {
+      expect(hourLabel(0), '12 AM');
+      expect(hourLabel(5), '5 AM');
+      expect(hourLabel(12), '12 PM');
+      expect(hourLabel(17), '5 PM');
+      expect(hourLabel(24), '12 AM');
+    });
+  });
+
+  group('custom font validation (2.5)', () {
+    test('magic bytes: TTF and OTF accepted, others rejected', () {
+      expect(isSupportedFontBytes([0, 1, 0, 0, 9, 9]), isTrue);
+      expect(isSupportedFontBytes('OTTO'.codeUnits), isTrue);
+      expect(isSupportedFontBytes('true'.codeUnits), isTrue);
+      expect(isSupportedFontBytes('ttcf'.codeUnits), isFalse);
+      expect(isSupportedFontBytes('{"ap'.codeUnits), isFalse);
+      expect(isSupportedFontBytes([0, 1]), isFalse);
+      expect(isSupportedFontBytes(const []), isFalse);
+    });
+
+    test('file names and display names', () {
+      expect(isFontFileName('MyFont.ttf'), isTrue);
+      expect(isFontFileName('MyFont.OTF'), isTrue);
+      expect(isFontFileName('backup.json'), isFalse);
+      expect(fontDisplayName('EB-Garamond_Regular.otf'), 'EB Garamond Regular');
+      expect(fontDisplayName('/storage/emulated/0/Download/Inter.ttf'),
+          'Inter');
+    });
+  });
+
+  group('settings 2.5 fields', () {
+    test('old settings JSON loads standard greeting defaults', () {
+      final old = Settings.fromJson(<String, Object?>{
+        'name': 'Johnny',
+        'size': 16,
+        'sizeMigrated15': true,
+        'font': 1,
+      });
+      expect(old.greetingPeriods.length, 4);
+      expect(old.greetingSize, 30);
+      expect(old.customFontName, '');
+      expect(resolveGreeting(old.greetingPeriods, old.name, hour: 9),
+          'Good morning, Johnny');
+    });
+
+    test('new fields round trip; bad values clamped', () {
+      final s = Settings(
+        greetingSize: 34,
+        customFontName: 'Inter',
+        customFontFamily: 'ThoughtsCustom123',
+        font: 3,
+        greetingPeriods: [
+          GreetingPeriod(
+              label: 'Late', startHour: 22, endHour: 5, text: 'Up late, {name}'),
+        ],
+      );
+      final restored =
+          Settings.fromJson(jsonDecode(jsonEncode(s.toJson())) as Map);
+      expect(restored.greetingSize, 34);
+      expect(restored.customFontName, 'Inter');
+      expect(restored.font, 3);
+      expect(restored.greetingPeriods.single.label, 'Late');
+      expect(restored.greetingPeriods.single.startHour, 22);
+
+      final clamped = Settings.fromJson(<String, Object?>{
+        'greetingSize': 99,
+        'font': 9,
+        'greetingPeriods': [
+          {'label': 'X', 'start': -3, 'end': 99, 'text': 'Hi'},
+          {'label': 'bad'},
+          'nonsense',
+        ],
+      });
+      expect(clamped.greetingSize, 40);
+      expect(clamped.font, 0);
+      expect(clamped.greetingPeriods.length, 1);
+      expect(clamped.greetingPeriods.single.startHour, 0);
+      expect(clamped.greetingPeriods.single.endHour, 24);
+    });
+  });
 }

@@ -327,6 +327,156 @@ class ThoughtStore {
   }
 }
 
+
+// -------------------------------------------------------------- greeting
+
+/// One time-based greeting period. Hours are local, [startHour]
+/// inclusive, [endHour] exclusive; a period whose end is not after
+/// its start wraps past midnight (22 -> 5 covers late night).
+/// [text] may contain `{name}`, replaced with the owner's name.
+class GreetingPeriod {
+  GreetingPeriod({
+    required this.label,
+    required this.startHour,
+    required this.endHour,
+    required this.text,
+  });
+
+  String label;
+  int startHour; // 0..23
+  int endHour; // 0..24 (24 = midnight at end of day)
+  String text;
+
+  bool containsHour(int hour) {
+    final h = hour % 24;
+    if (startHour == endHour) return true; // whole day
+    if (startHour < endHour) return h >= startHour && h < endHour;
+    return h >= startHour || h < endHour; // wraps midnight
+  }
+
+  GreetingPeriod copy() => GreetingPeriod(
+      label: label, startHour: startHour, endHour: endHour, text: text);
+
+  Map<String, Object?> toJson() => <String, Object?>{
+        'label': label,
+        'start': startHour,
+        'end': endHour,
+        'text': text,
+      };
+
+  static GreetingPeriod? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final start = (j['start'] as num?)?.toInt();
+    final end = (j['end'] as num?)?.toInt();
+    final text = (j['text'] as String?)?.trim() ?? '';
+    if (start == null || end == null || text.isEmpty) return null;
+    return GreetingPeriod(
+      label: ((j['label'] as String?)?.trim().isNotEmpty ?? false)
+          ? (j['label'] as String).trim()
+          : 'Period',
+      startHour: start.clamp(0, 23),
+      endHour: end.clamp(0, 24),
+      text: text.length > 80 ? text.substring(0, 80) : text,
+    );
+  }
+}
+
+/// The standard periods. These reproduce the pre-2.5 greeting
+/// exactly: Still up before 5, morning to 12, afternoon to 17,
+/// evening after that, always with the owner's name.
+List<GreetingPeriod> defaultGreetingPeriods() => <GreetingPeriod>[
+      GreetingPeriod(
+          label: 'Night', startHour: 0, endHour: 5, text: 'Still up, {name}'),
+      GreetingPeriod(
+          label: 'Morning',
+          startHour: 5,
+          endHour: 12,
+          text: 'Good morning, {name}'),
+      GreetingPeriod(
+          label: 'Afternoon',
+          startHour: 12,
+          endHour: 17,
+          text: 'Good afternoon, {name}'),
+      GreetingPeriod(
+          label: 'Evening',
+          startHour: 17,
+          endHour: 24,
+          text: 'Good evening, {name}'),
+    ];
+
+String renderGreetingText(String text, String name) {
+  final trimmed = name.trim();
+  var out = text.replaceAll('{name}', trimmed);
+  if (trimmed.isEmpty) {
+    // "Good morning, " -> "Good morning"; ", welcome" -> "welcome".
+    out = out
+        .replaceAll(RegExp(r',\s*,+'), ',')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    out = out.replaceAll(RegExp(r'^,+\s*'), '');
+    out = out.replaceAll(RegExp(r'[,\s]+$'), '');
+  }
+  return out.trim();
+}
+
+/// Deterministic resolution: the FIRST period (in list order)
+/// containing [hour] wins, so overlaps are predictable -- put the
+/// more specific period first. If no period covers the hour (a
+/// gap), the standard period for that hour is used, so the header
+/// is never blank.
+String resolveGreeting(List<GreetingPeriod> periods, String name,
+    {int? hour}) {
+  final h = hour ?? DateTime.now().hour;
+  for (final period in periods) {
+    if (period.containsHour(h)) {
+      final rendered = renderGreetingText(period.text, name);
+      if (rendered.isNotEmpty) return rendered;
+    }
+  }
+  for (final period in defaultGreetingPeriods()) {
+    if (period.containsHour(h)) {
+      return renderGreetingText(period.text, name);
+    }
+  }
+  return renderGreetingText('Hello, {name}', name);
+}
+
+/// "5 AM", "12 PM", "12 AM" (for an end hour of 24).
+String hourLabel(int hour) {
+  final h = hour % 24;
+  final hour12 = h % 12 == 0 ? 12 : h % 12;
+  return '$hour12 ${h < 12 ? 'AM' : 'PM'}';
+}
+
+// --------------------------------------------------------- custom fonts
+
+/// Magic-byte check for a user-imported typeface. Accepts TrueType
+/// (0x00010000 / 'true') and OpenType/CFF ('OTTO'). Rejects
+/// TrueType Collections ('ttcf') -- FontLoader registers a single
+/// face, and silently picking face 0 of a collection would
+/// surprise the owner -- and anything else, whatever its name.
+bool isSupportedFontBytes(List<int> bytes) {
+  if (bytes.length < 4) return false;
+  final tag = String.fromCharCodes(bytes.sublist(0, 4));
+  if (tag == 'OTTO' || tag == 'true') return true;
+  return bytes[0] == 0 && bytes[1] == 1 && bytes[2] == 0 && bytes[3] == 0;
+}
+
+bool isFontFileName(String name) {
+  final lower = name.toLowerCase();
+  return lower.endsWith('.ttf') || lower.endsWith('.otf');
+}
+
+/// Display name for an imported font: file name without extension.
+String fontDisplayName(String fileName) {
+  var name = fileName.split('/').last.split('\\').last.trim();
+  final dot = name.lastIndexOf('.');
+  if (dot > 0) name = name.substring(0, dot);
+  name = name.replaceAll(RegExp(r'[_-]+'), ' ').trim();
+  if (name.isEmpty) name = 'Custom font';
+  return name.length > 40 ? name.substring(0, 40) : name;
+}
+
 // -------------------------------------------------------------- settings
 
 class Settings {
@@ -334,7 +484,7 @@ class Settings {
     this.onboarded = false,
     this.name = '',
     this.theme = 0, // 0 system, 1 light, 2 dark
-    this.font = 0, // 0 serif, 1 sans, 2 mono
+    this.font = 0, // 0 serif, 1 sans, 2 mono, 3 custom import
     this.size = 15,
     this.sizeMigrated15 = true,
     this.markdown = true,
@@ -347,7 +497,11 @@ class Settings {
     this.biometricEnabled = false,
     this.pinSalt = '',
     this.pinHash = '',
-  });
+    List<GreetingPeriod>? greetingPeriods,
+    this.greetingSize = 30,
+    this.customFontName = '',
+    this.customFontFamily = '',
+  }) : greetingPeriods = greetingPeriods ?? defaultGreetingPeriods();
 
   bool onboarded;
   String name;
@@ -372,6 +526,23 @@ class Settings {
   String pinSalt;
   String pinHash;
 
+  /// Time-based greetings (2.5). Settings written before 2.5 have
+  /// no such key and load the standard periods, so existing users
+  /// see exactly the greeting they had.
+  List<GreetingPeriod> greetingPeriods;
+
+  /// Header greeting size in px (2.5). 30 is the pre-2.5 size.
+  int greetingSize;
+
+  /// Imported typeface (2.5): display name shown in Settings and
+  /// the FontLoader family it was registered under. Empty = none.
+  /// The font file itself lives in app-private storage; deleting
+  /// it (or it going missing) falls back to Sans, never crashes.
+  String customFontName;
+  String customFontFamily;
+
+  bool get hasCustomFont => customFontName.isNotEmpty;
+
   bool get hasPin => pinSalt.isNotEmpty && pinHash.isNotEmpty;
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -391,10 +562,30 @@ class Settings {
         'biometricEnabled': biometricEnabled,
         'pinSalt': pinSalt,
         'pinHash': pinHash,
+        'greetingPeriods':
+            greetingPeriods.map((g) => g.toJson()).toList(),
+        'greetingSize': greetingSize,
+        'customFontName': customFontName,
+        'customFontFamily': customFontFamily,
       };
 
   static Settings fromJson(Map<dynamic, dynamic> j) {
     var size = (j['size'] as num?)?.toInt() ?? 15;
+    // Greeting periods: absent (pre-2.5 settings) or unusable
+    // entries fall back to the standard periods.
+    List<GreetingPeriod>? periods;
+    final rawPeriods = j['greetingPeriods'];
+    if (rawPeriods is List) {
+      final parsed = <GreetingPeriod>[
+        for (final entry in rawPeriods.take(12))
+          if (GreetingPeriod.fromJson(entry) case final GreetingPeriod g) g,
+      ];
+      if (parsed.isNotEmpty) periods = parsed;
+    }
+    final greetingSize =
+        ((j['greetingSize'] as num?)?.toInt() ?? 30).clamp(20, 40);
+    var font = (j['font'] as num?)?.toInt() ?? 0;
+    if (font < 0 || font > 3) font = 0;
     // One-time migration: settings saved before the flag existed
     // carry the old 17 default; move it to the new 15 default.
     // The flag is then persisted on the next save, so this never
@@ -404,7 +595,7 @@ class Settings {
         onboarded: j['onboarded'] == true,
         name: (j['name'] as String?) ?? '',
         theme: (j['theme'] as num?)?.toInt() ?? 0,
-        font: (j['font'] as num?)?.toInt() ?? 0,
+        font: font,
         size: size,
         sizeMigrated15: true,
         markdown: j['markdown'] != false,
@@ -417,6 +608,10 @@ class Settings {
         biometricEnabled: j['biometricEnabled'] == true,
         pinSalt: (j['pinSalt'] as String?) ?? '',
         pinHash: (j['pinHash'] as String?) ?? '',
+        greetingPeriods: periods,
+        greetingSize: greetingSize,
+        customFontName: (j['customFontName'] as String?) ?? '',
+        customFontFamily: (j['customFontFamily'] as String?) ?? '',
       );
   }
 }
@@ -509,17 +704,8 @@ class Fmt {
     return '${_days[d.weekday - 1]}, ${d.day} ${_monthsLong[d.month - 1]}';
   }
 
-  static String greeting(String name, {int? hour}) {
-    final hr = hour ?? DateTime.now().hour;
-    final g = hr < 5
-        ? 'Still up'
-        : hr < 12
-            ? 'Good morning'
-            : hr < 17
-                ? 'Good afternoon'
-                : 'Good evening';
-    return name.trim().isEmpty ? g : '$g, ${name.trim()}';
-  }
+  static String greeting(String name, {int? hour}) =>
+      resolveGreeting(defaultGreetingPeriods(), name, hour: hour);
 
   static String backupStamp(int t) {
     if (t <= 0) return 'No JSON backup saved yet';

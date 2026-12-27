@@ -2,12 +2,28 @@
 // notes.json is written atomically (tmp + rename), exactly like
 // 1.5.1; an unreadable file is preserved as
 // notes.unreadable-<timestamp>.json instead of being overwritten.
+//
+// Persistence is SYNCHRONOUS (2.5). Before 2.5 writes were queued
+// asynchronously off the UI isolate: a delete only *scheduled*
+// its write, so nothing guaranteed the deletion had reached disk
+// before the process died, the activity was recreated, or a later
+// snapshot was read back on load -- and load merges whatever
+// snapshot is on disk, so a pre-delete snapshot brought deleted
+// thoughts back as active notes (reported on device 2026-12-27:
+// delete many thoughts, change text size, everything returns).
+// A synchronous atomic write completes before the mutating call
+// returns, in the same isolate, so no stale snapshot can ever be
+// written after a delete and no settings change can resurrect
+// one. The files are small (a personal notebook); the write is
+// a few milliseconds and buys correctness.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show FontLoader;
 
 import 'core.dart';
 import 'platform.dart';
@@ -22,13 +38,12 @@ class AppState extends ChangeNotifier {
   bool loaded = false;
   bool suppressNextLock = false;
 
-  Timer? _draftTimer;
+  /// True only when an imported custom font is actually loaded
+  /// and usable this session. The UI offers "Custom" only then;
+  /// a missing/corrupt font file falls back to Sans silently.
+  bool customFontLoaded = false;
 
-  /// Serialises file writes off the UI isolate. Each write is
-  /// queued behind the previous one, so ordering (and therefore
-  /// the atomic tmp+rename guarantee) is preserved while typing,
-  /// saving and deleting never block a frame on disk I/O.
-  Future<void> _writeQueue = Future<void>.value();
+  Timer? _draftTimer;
 
   Palette get palette {
     final brightness =
@@ -38,20 +53,31 @@ class AppState extends ChangeNotifier {
     return dark ? Palette.darkPalette : Palette.light;
   }
 
+  /// The font family note text renders in right now.
+  String get fontFamily => fontFamilyFor(settings.font,
+      customFamily: customFontLoaded ? settings.customFontFamily : '');
+
   Future<void> load() async {
     filesDir = await PlatformBridge.instance.filesDir();
     final dir = filesDir;
-    if (dir != null) {
-      _loadSettings(dir);
-      _loadNotes(dir);
-      _loadDraft(dir);
-      _loadCrash(dir);
-    }
+    if (dir != null) loadFromDir(dir);
     Feel.reduceMotion = settings.reduceMotion;
     Feel.haptics = settings.haptics;
+    await _loadCustomFont();
     await PlatformBridge.instance.setSecure(settings.lockEnabled);
     loaded = true;
     notifyListeners();
+  }
+
+  /// Synchronous disk load, split out so tests can point the app
+  /// at a temp directory and prove delete-then-settings-change
+  /// can never resurrect a thought across a reload.
+  void loadFromDir(String dir) {
+    filesDir = dir;
+    _loadSettings(dir);
+    _loadNotes(dir);
+    _loadDraft(dir);
+    _loadCrash(dir);
   }
 
   void _loadSettings(String dir) {
@@ -103,16 +129,16 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Atomic tmp+rename, completed before returning. See the file
+  /// header for why this is deliberately not queued async.
   void _atomicWrite(String name, String content) {
     final dir = filesDir;
     if (dir == null) return;
-    _writeQueue = _writeQueue.then((_) async {
-      try {
-        final tmp = File('$dir/$name.tmp');
-        await tmp.writeAsString(content, flush: true);
-        await tmp.rename('$dir/$name');
-      } catch (_) {}
-    });
+    try {
+      final tmp = File('$dir/$name.tmp');
+      tmp.writeAsStringSync(content, flush: true);
+      tmp.renameSync('$dir/$name');
+    } catch (_) {}
   }
 
   void saveNotes() => _atomicWrite('notes.json', store.toJson(null));
@@ -147,5 +173,104 @@ class AppState extends ChangeNotifier {
     try {
       File('$dir/crash.txt').writeAsStringSync(report, flush: true);
     } catch (_) {}
+  }
+
+  // ------------------------------------------------------ custom font
+
+  static const int maxFontBytes = 30 * 1024 * 1024;
+
+  String? get _fontFilePath {
+    final dir = filesDir;
+    if (dir == null || settings.customFontFamily.isEmpty) return null;
+    return '$dir/fonts/${settings.customFontFamily}.font';
+  }
+
+  /// Registers the imported font (if any) with the engine. Any
+  /// failure -- file deleted behind our back, corrupt bytes,
+  /// engine rejection, timeout -- leaves [customFontLoaded]
+  /// false and the app on Sans. Never blocks or crashes boot.
+  Future<void> _loadCustomFont() async {
+    customFontLoaded = false;
+    final path = _fontFilePath;
+    if (path == null) return;
+    try {
+      final file = File(path);
+      if (!file.existsSync()) return;
+      final bytes = file.readAsBytesSync();
+      if (!isSupportedFontBytes(bytes)) return;
+      final loader = FontLoader(settings.customFontFamily)
+        ..addFont(Future<ByteData>.value(
+            ByteData.view(Uint8List.fromList(bytes).buffer)));
+      await loader.load().timeout(const Duration(seconds: 3));
+      customFontLoaded = true;
+    } catch (_) {
+      customFontLoaded = false;
+    }
+  }
+
+  /// Imports a user-picked TTF/OTF: validates it, copies it into
+  /// app-private storage (so it survives restarts and the source
+  /// file being moved/deleted), registers it under a fresh family
+  /// name (re-registering the same family can serve stale glyphs
+  /// from the engine cache), selects it, and persists. Returns
+  /// null on success or a user-facing error message.
+  Future<String?> importCustomFont(String fileName, Uint8List bytes) async {
+    final dir = filesDir;
+    if (dir == null) return 'Storage is not available right now';
+    if (!isFontFileName(fileName)) {
+      return 'Choose a .ttf or .otf font file';
+    }
+    if (bytes.length > maxFontBytes) {
+      return 'That font file is too large (over 30 MB)';
+    }
+    if (!isSupportedFontBytes(bytes)) {
+      return 'That file is not a valid TTF or OTF font';
+    }
+    final family =
+        'ThoughtsCustom${DateTime.now().millisecondsSinceEpoch}';
+    final fontsDir = Directory('$dir/fonts');
+    try {
+      fontsDir.createSync(recursive: true);
+      // One imported font at a time: remove the previous copy.
+      for (final entry in fontsDir.listSync()) {
+        if (entry is File && entry.path.endsWith('.font')) {
+          entry.deleteSync();
+        }
+      }
+      File('${fontsDir.path}/$family.font')
+          .writeAsBytesSync(bytes, flush: true);
+    } catch (_) {
+      return 'The font could not be saved on this device';
+    }
+    settings.customFontName = fontDisplayName(fileName);
+    settings.customFontFamily = family;
+    await _loadCustomFont();
+    if (!customFontLoaded) {
+      settings.customFontName = '';
+      settings.customFontFamily = '';
+      return 'That font could not be loaded';
+    }
+    settings.font = 3;
+    saveSettings();
+    return null;
+  }
+
+  /// Removes the imported font file and its settings. If it was
+  /// the selected typeface, fall back to Sans. The engine keeps
+  /// the family registered for this session (FontLoader has no
+  /// unload), but nothing references it after this.
+  void deleteCustomFont() {
+    final path = _fontFilePath;
+    if (path != null) {
+      try {
+        final file = File(path);
+        if (file.existsSync()) file.deleteSync();
+      } catch (_) {}
+    }
+    settings.customFontName = '';
+    settings.customFontFamily = '';
+    customFontLoaded = false;
+    if (settings.font == 3) settings.font = 1; // Sans
+    saveSettings();
   }
 }

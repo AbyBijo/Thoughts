@@ -1,4 +1,4 @@
-// Thoughts 2.0.0 — a private, on-device notebook.
+// Thoughts 2.5.0 — a private, on-device notebook.
 // Flutter rebuild of Thoughts 1.5.1 (com.thoughts.app).
 // Catch your thoughts. Revisit anytime.
 import 'dart:async';
@@ -16,7 +16,7 @@ import 'crypto.dart';
 import 'platform.dart';
 import 'ui_kit.dart';
 
-const String kVersion = '2.0.0';
+const String kVersion = '2.5.0';
 
 String _decodeUtf8(Uint8List bytes) => utf8.decode(bytes);
 
@@ -143,6 +143,7 @@ class _ThoughtsAppState extends State<ThoughtsApp>
       initialSize: 0.45,
       builder: (context, scroll) => ListView(
         controller: scroll,
+        shrinkWrap: true,
         keyboardDismissBehavior:
             ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
@@ -823,6 +824,7 @@ class _HomePageState extends State<HomePage> {
       initialSize: 0.38,
       builder: (context, scroll) => ListView(
         controller: scroll,
+        shrinkWrap: true,
         keyboardDismissBehavior:
             ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
@@ -900,6 +902,7 @@ class _HomePageState extends State<HomePage> {
       initialSize: 0.5,
       builder: (context, scroll) => ListView(
         controller: scroll,
+        shrinkWrap: true,
         keyboardDismissBehavior:
             ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
@@ -987,6 +990,7 @@ class _HomePageState extends State<HomePage> {
 
         return ListView(
           controller: scroll,
+          shrinkWrap: true,
         keyboardDismissBehavior:
             ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.only(top: 14, bottom: 28),
@@ -998,7 +1002,7 @@ class _HomePageState extends State<HomePage> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        fontFamily: fontFamilyFor(state.settings.font),
+                        fontFamily: state.fontFamily,
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
                         color: p.ink)),
@@ -1044,26 +1048,68 @@ class _HomePageState extends State<HomePage> {
                 duration: Feel.d(Motion.medium),
                 switchInCurve: kIosCurve,
                 switchOutCurve: kIosCurve,
+                // Both pages fill the area and anchor to the top,
+                // so neither is centred/resized mid-transition.
+                layoutBuilder: (currentChild, previousChildren) =>
+                    Stack(
+                  fit: StackFit.expand,
+                  alignment: Alignment.topCenter,
+                  children: [
+                    ...previousChildren,
+                    if (currentChild != null) currentChild,
+                  ],
+                ),
                 transitionBuilder: (child, animation) {
-                  // Spatially coherent: Settings slides in from the
-                  // right, Notes returns from the left.
-                  final fromRight = _tab > _prevTab;
-                  final isIncoming =
-                      (child.key is PageStorageKey) == (_tab == 1);
-                  final dx = (isIncoming == fromRight) ? 0.035 : -0.035;
-                  return FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                              begin: Offset(dx, 0), end: Offset.zero)
-                          .animate(animation),
-                      child: child,
+                  // Spatially coherent: Settings enters from the
+                  // right, Notes returns from the left; the
+                  // outgoing page travels the opposite way and
+                  // fades out in the first 60% -- it moves with
+                  // the transition instead of lingering frozen
+                  // under the incoming page (reported 2026-12-27).
+                  final toSettings = _tab > _prevTab;
+                  final isIncoming = child.key ==
+                      ValueKey<String>(_tab == 0 ? 'notes' : 'settings');
+                  final enterDx = toSettings ? 0.06 : -0.06;
+                  if (isIncoming) {
+                    return FadeTransition(
+                      opacity: CurvedAnimation(
+                          parent: animation,
+                          curve: const Interval(0.1, 1,
+                              curve: Curves.easeOut)),
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                                begin: Offset(enterDx, 0),
+                                end: Offset.zero)
+                            .animate(animation),
+                        child: child,
+                      ),
+                    );
+                  }
+                  // Outgoing: animation runs 1 -> 0, so this
+                  // tween carries it from rest to -enterDx while
+                  // the interval curve fades it out early.
+                  return IgnorePointer(
+                    child: FadeTransition(
+                      opacity: CurvedAnimation(
+                          parent: animation,
+                          curve: const Interval(0, 0.6,
+                              curve: Curves.easeIn)),
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                                begin: Offset(-enterDx, 0),
+                                end: Offset.zero)
+                            .animate(animation),
+                        child: child,
+                      ),
                     ),
                   );
                 },
                 child: _tab == 0
                     ? _notesPage(key: const ValueKey<String>('notes'))
-                    : _settingsPage(),
+                    : KeyedSubtree(
+                        key: const ValueKey<String>('settings'),
+                        child: _settingsPage(),
+                      ),
               ),
             ),
             AnimatedSize(
@@ -1106,17 +1152,23 @@ class _HomePageState extends State<HomePage> {
                 child: child,
               ),
             ),
-            child: Text(
-              Fmt.greeting(state.settings.name),
-              key: ValueKey<String>(Fmt.greeting(state.settings.name)),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  fontFamily: 'serif',
-                  fontSize: 30,
-                  fontWeight: FontWeight.w600,
-                  color: p.ink),
-            ),
+            child: Builder(
+                key: ValueKey<String>(
+                    '${resolveGreeting(state.settings.greetingPeriods, state.settings.name)}|${state.settings.greetingSize}'),
+                builder: (context) {
+              final greeting = resolveGreeting(
+                  state.settings.greetingPeriods, state.settings.name);
+              return Text(
+                greeting,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontFamily: 'serif',
+                    fontSize: state.settings.greetingSize.toDouble(),
+                    fontWeight: FontWeight.w600,
+                    color: p.ink),
+              );
+            }),
           ),
         ],
       ),
@@ -1628,7 +1680,7 @@ class _HomePageState extends State<HomePage> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        fontFamily: fontFamilyFor(state.settings.font),
+                        fontFamily: state.fontFamily,
                         fontSize: 16,
                         height: 1.35,
                         color: p.ink),
@@ -1655,7 +1707,7 @@ class _HomePageState extends State<HomePage> {
     final long = estimateLines(n.b) > 12;
     final expanded = _expanded.contains(n.id);
     final baseStyle = TextStyle(
-      fontFamily: fontFamilyFor(settings.font),
+      fontFamily: state.fontFamily,
       fontSize: settings.size.toDouble(),
       height: 1.42,
       color: p.ink,
@@ -1773,7 +1825,7 @@ class _HomePageState extends State<HomePage> {
                           : Text(
                               n.h,
                               style: TextStyle(
-                                fontFamily: fontFamilyFor(settings.font),
+                                fontFamily: state.fontFamily,
                                 fontSize: settings.size + 2.0,
                                 fontWeight: FontWeight.w700,
                                 height: 1.25,
@@ -2088,7 +2140,7 @@ class _HomePageState extends State<HomePage> {
                                     TextCapitalization.sentences,
                                 style: TextStyle(
                                     fontFamily:
-                                        fontFamilyFor(settings.font),
+                                        state.fontFamily,
                                     fontSize: 18,
                                     fontWeight: FontWeight.w600,
                                     color: p.ink),
@@ -2160,7 +2212,7 @@ class _HomePageState extends State<HomePage> {
                             textCapitalization:
                                 TextCapitalization.sentences,
                             style: TextStyle(
-                              fontFamily: fontFamilyFor(settings.font),
+                              fontFamily: state.fontFamily,
                               fontSize: settings.size > 19
                                   ? 19
                                   : settings.size.toDouble(),
@@ -2429,7 +2481,7 @@ class _HomePageState extends State<HomePage> {
                   child: Text(
                     'Write it down while it is still warm. You can always come back to it.',
                     style: TextStyle(
-                        fontFamily: fontFamilyFor(s.font),
+                        fontFamily: state.fontFamily,
                         fontSize: s.size.toDouble(),
                         height: 1.4,
                         color: p.ink),
@@ -2444,17 +2496,130 @@ class _HomePageState extends State<HomePage> {
                 const SizedBox(height: 12),
                 Segmented(
                   palette: p,
-                  options: const ['Serif', 'Sans', 'Mono'],
-                  selected: s.font,
+                  options: state.customFontLoaded
+                      ? const ['Serif', 'Sans', 'Mono', 'Custom']
+                      : const ['Serif', 'Sans', 'Mono'],
+                  selected: s.font.clamp(
+                      0, state.customFontLoaded ? 3 : 2),
                   onChanged: (i) {
                     s.font = i;
                     state.saveSettings();
                   },
                 ),
+                const SizedBox(height: 6),
+                if (state.customFontLoaded) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(s.customFontName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontFamily: 'sans-serif',
+                                      fontSize: 15.5,
+                                      color: p.ink)),
+                              const SizedBox(height: 3),
+                              Text('Your imported typeface',
+                                  style: TextStyle(
+                                      fontFamily: 'sans-serif',
+                                      fontSize: 13,
+                                      color: p.muted)),
+                            ],
+                          ),
+                        ),
+                        Pressable(
+                          semanticsLabel: 'Delete custom typeface',
+                          onTap: () {
+                            state.deleteCustomFont();
+                            showThoughtsToast(context,
+                                palette: p,
+                                message: 'Custom typeface deleted');
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Icon(Icons.delete_outline_rounded,
+                                size: 20, color: p.danger),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Pressable(
+                    scale: 0.99,
+                    onTap: _importCustomFont,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Replace custom typeface',
+                                    style: TextStyle(
+                                        fontFamily: 'sans-serif',
+                                        fontSize: 15.5,
+                                        color: p.ink)),
+                                const SizedBox(height: 3),
+                                Text('Import a different .ttf or .otf file',
+                                    style: TextStyle(
+                                        fontFamily: 'sans-serif',
+                                        fontSize: 13,
+                                        color: p.muted)),
+                              ],
+                            ),
+                          ),
+                          Icon(Icons.chevron_right_rounded,
+                              size: 20, color: p.faint),
+                        ],
+                      ),
+                    ),
+                  ),
+                ] else
+                  Pressable(
+                    scale: 0.99,
+                    onTap: _importCustomFont,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('Import custom typeface',
+                                    style: TextStyle(
+                                        fontFamily: 'sans-serif',
+                                        fontSize: 15.5,
+                                        color: p.ink)),
+                                const SizedBox(height: 3),
+                                Text(
+                                    'Use your own .ttf or .otf font, kept on this device until you delete it',
+                                    style: TextStyle(
+                                        fontFamily: 'sans-serif',
+                                        fontSize: 13,
+                                        height: 1.35,
+                                        color: p.muted)),
+                              ],
+                            ),
+                          ),
+                          Icon(Icons.chevron_right_rounded,
+                              size: 20, color: p.faint),
+                        ],
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
         ]),
+        _section('Greeting'),
+        _greetingCard(),
         _section('Preferences'),
         _card([
           _settingRow(
@@ -2660,7 +2825,17 @@ class _HomePageState extends State<HomePage> {
         _section('About'),
         _card([
           Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 4),
+            child: Text('APPLICATION',
+                style: TextStyle(
+                    fontFamily: 'sans-serif',
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.1,
+                    color: p.faint)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -2694,7 +2869,7 @@ class _HomePageState extends State<HomePage> {
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  'Catch your thoughts, revisit anytime. A quiet notebook that keeps everything on your device. Designed and built by Aby Bijo.',
+                  'Catch your thoughts, revisit anytime. A quiet notebook that keeps everything on your device.',
                   style: TextStyle(
                       fontFamily: 'sans-serif',
                       fontSize: 14,
@@ -2703,6 +2878,34 @@ class _HomePageState extends State<HomePage> {
                 ),
               ],
             ),
+          ),
+          _hairline(),
+          _settingRow(
+            title: 'Package',
+            subtitle: 'com.thoughts.app',
+          ),
+          _hairline(),
+          _settingRow(
+            title: 'Your data',
+            subtitle:
+                'Stored only on this device. No account, no cloud, no analytics.',
+          ),
+        ]),
+        const SizedBox(height: 14),
+        _card([
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 4),
+            child: Text('DEVELOPER',
+                style: TextStyle(
+                    fontFamily: 'sans-serif',
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.1,
+                    color: p.faint)),
+          ),
+          _settingRow(
+            title: 'Aby Bijo',
+            subtitle: 'Designed and built Thoughts',
           ),
           _hairline(),
           _settingRow(
@@ -2727,6 +2930,333 @@ class _HomePageState extends State<HomePage> {
         ]),
       ],
     );
+  }
+
+  // ---------------------------------------------------------- greeting
+
+  Widget _greetingCard() {
+    final s = state.settings;
+    final preview = resolveGreeting(s.greetingPeriods, s.name);
+    return _card([
+      Padding(
+        padding: const EdgeInsets.fromLTRB(18, 15, 18, 17),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Preview',
+                style: TextStyle(
+                    fontFamily: 'sans-serif',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: p.faint)),
+            const SizedBox(height: 8),
+            AnimatedContainer(
+              duration: Feel.d(Motion.small),
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: p.field,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                preview,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontFamily: 'serif',
+                    fontSize: s.greetingSize.toDouble(),
+                    fontWeight: FontWeight.w600,
+                    color: p.ink),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: Text('Greeting size',
+                      style: TextStyle(
+                          fontFamily: 'sans-serif',
+                          fontSize: 15.5,
+                          color: p.ink)),
+                ),
+                Text('${s.greetingSize} px',
+                    style: TextStyle(
+                        fontFamily: 'sans-serif',
+                        fontSize: 14,
+                        color: p.muted)),
+              ],
+            ),
+            SliderTheme(
+              data: SliderThemeData(
+                activeTrackColor: p.accent,
+                inactiveTrackColor: p.line,
+                thumbColor: p.accent,
+                overlayColor: p.accent.withValues(alpha: 0.12),
+                trackHeight: 4,
+              ),
+              child: Slider(
+                value: s.greetingSize.toDouble(),
+                min: 20,
+                max: 40,
+                divisions: 20,
+                onChanged: (v) {
+                  final next = v.round();
+                  if (next == s.greetingSize) return;
+                  s.greetingSize = next;
+                  Feel.select();
+                  state.refresh(); // live preview, save on release
+                },
+                onChangeEnd: (_) => state.saveSettings(),
+              ),
+            ),
+            Text(
+              'Tap a period to change its hours or words. Use {name} where your name should appear. The first period covering the current time wins; hours no period covers use the standard greeting.',
+              style: TextStyle(
+                  fontFamily: 'sans-serif',
+                  fontSize: 13,
+                  height: 1.35,
+                  color: p.muted),
+            ),
+          ],
+        ),
+      ),
+      for (var i = 0; i < s.greetingPeriods.length; i++) ...[
+        _hairline(),
+        _settingRow(
+          title: s.greetingPeriods[i].label,
+          subtitle:
+              '${hourLabel(s.greetingPeriods[i].startHour)} – ${hourLabel(s.greetingPeriods[i].endHour)}  ·  ${s.greetingPeriods[i].text}',
+          onTap: () => _editGreetingPeriod(i),
+        ),
+      ],
+      _hairline(),
+      if (s.greetingPeriods.length < 12)
+        _settingRow(
+          title: 'Add period',
+          subtitle: 'A greeting for your own hours',
+          onTap: () async {
+            s.greetingPeriods.add(GreetingPeriod(
+                label: 'Custom',
+                startHour: 18,
+                endHour: 21,
+                text: 'Good evening, {name}'));
+            state.saveSettings();
+            await _editGreetingPeriod(s.greetingPeriods.length - 1);
+          },
+        ),
+      _hairline(),
+      _settingRow(
+        title: 'Reset greetings',
+        subtitle: 'Back to the standard times and words',
+        onTap: () {
+          s.greetingPeriods = defaultGreetingPeriods();
+          s.greetingSize = 30;
+          state.saveSettings();
+          showThoughtsToast(context,
+              palette: p, message: 'Greetings reset');
+        },
+      ),
+    ]);
+  }
+
+  Future<void> _editGreetingPeriod(int index) async {
+    final s = state.settings;
+    if (index < 0 || index >= s.greetingPeriods.length) return;
+    final draft = s.greetingPeriods[index].copy();
+    final labelController = TextEditingController(text: draft.label);
+    final textController = TextEditingController(text: draft.text);
+    final result = await showThoughtsSheet<String>(
+      context,
+      palette: p,
+      builder: (context, scroll) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          Widget hourRow(String label, int value, ValueChanged<int> onChanged,
+              {required int max}) {
+            Widget step(IconData icon, int delta) => Pressable(
+                  scale: 0.92,
+                  semanticsLabel: delta < 0 ? 'Earlier' : 'Later',
+                  onTap: () =>
+                      setSheetState(() => onChanged((value + delta) % (max + 1))),
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: p.field,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(icon, size: 20, color: p.accent),
+                  ),
+                );
+            return Row(
+              children: [
+                Expanded(
+                  child: Text(label,
+                      style: TextStyle(
+                          fontFamily: 'sans-serif',
+                          fontSize: 15.5,
+                          color: p.ink)),
+                ),
+                step(Icons.remove_rounded, -1),
+                SizedBox(
+                  width: 76,
+                  child: Text(hourLabel(value),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          fontFamily: 'sans-serif',
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w600,
+                          color: p.ink)),
+                ),
+                step(Icons.add_rounded, 1),
+              ],
+            );
+          }
+
+          return ListView(
+            controller: scroll,
+            shrinkWrap: true,
+            keyboardDismissBehavior:
+                ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
+            children: [
+              Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Greeting period',
+                    style: TextStyle(
+                        fontFamily: 'serif',
+                        fontSize: 22,
+                        fontWeight: FontWeight.w600,
+                        color: p.ink)),
+                const SizedBox(height: 18),
+                TextField(
+                  controller: labelController,
+                  textCapitalization: TextCapitalization.words,
+                  style: TextStyle(
+                      fontFamily: 'sans-serif', fontSize: 16, color: p.ink),
+                  decoration: _fieldDecoration(p, 'Label (e.g. Morning)'),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: textController,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.sentences,
+                  style: TextStyle(
+                      fontFamily: 'sans-serif', fontSize: 16, color: p.ink),
+                  decoration:
+                      _fieldDecoration(p, 'Greeting, e.g. Good morning, {name}'),
+                  onChanged: (_) => setSheetState(() {}),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '{name} is replaced with your name. Preview: ${renderGreetingText(textController.text, s.name)}',
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 13,
+                      height: 1.35,
+                      color: p.muted),
+                ),
+                const SizedBox(height: 18),
+                hourRow('Starts', draft.startHour,
+                    (v) => draft.startHour = v,
+                    max: 23),
+                const SizedBox(height: 12),
+                hourRow('Ends', draft.endHour, (v) => draft.endHour = v,
+                    max: 24),
+                const SizedBox(height: 8),
+                Text(
+                  draft.startHour == draft.endHour
+                      ? 'Same start and end: this greeting covers the whole day.'
+                      : draft.startHour > draft.endHour
+                          ? 'Ends after midnight: this period wraps into the next day.'
+                          : 'Covers ${hourLabel(draft.startHour)} to ${hourLabel(draft.endHour)}.',
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 13,
+                      height: 1.35,
+                      color: p.muted),
+                ),
+                const SizedBox(height: 22),
+                _PrimaryButton(
+                  palette: p,
+                  label: 'Save',
+                  onTap: () => Navigator.of(context).pop('save'),
+                ),
+                if (s.greetingPeriods.length > 1) ...[
+                  const SizedBox(height: 10),
+                  Pressable(
+                    scale: 0.98,
+                    onTap: () => Navigator.of(context).pop('delete'),
+                    child: Container(
+                      height: 52,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: p.field,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Text('Delete period',
+                          style: TextStyle(
+                              fontFamily: 'sans-serif',
+                              fontSize: 16,
+                              fontWeight: FontWeight.w500,
+                              color: p.danger)),
+                    ),
+                  ),
+                ],
+              ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (result == 'delete') {
+      labelController.dispose();
+      textController.dispose();
+      s.greetingPeriods.removeAt(index);
+      state.saveSettings();
+      return;
+    }
+    if (result != 'save') {
+      labelController.dispose();
+      textController.dispose();
+      return;
+    }
+    draft.label = labelController.text.trim().isEmpty
+        ? 'Period'
+        : labelController.text.trim();
+    draft.text = textController.text.trim().isEmpty
+        ? 'Hello, {name}'
+        : textController.text.trim();
+    labelController.dispose();
+    textController.dispose();
+    s.greetingPeriods[index] = draft;
+    state.saveSettings();
+  }
+
+  // ------------------------------------------------------ custom font
+
+  Future<void> _importCustomFont() async {
+    state.suppressNextLock = true;
+    PickedFile? picked;
+    try {
+      picked = await PlatformBridge.instance.pickFile();
+    } catch (_) {
+      if (mounted) {
+        showThoughtsToast(context,
+            palette: p, message: 'No file picker is available');
+      }
+      return;
+    }
+    if (picked == null) return;
+    final error =
+        await state.importCustomFont(picked.name, picked.bytes);
+    if (!mounted) return;
+    showThoughtsToast(context,
+        palette: p,
+        message: error ??
+            '${state.settings.customFontName} is now your typeface');
   }
 
   Future<void> _openLink(String url) async {
@@ -3014,6 +3544,7 @@ class _TrashPageState extends State<_TrashPage> {
       initialSize: 0.38,
       builder: (context, scroll) => ListView(
         controller: scroll,
+        shrinkWrap: true,
         keyboardDismissBehavior:
             ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
@@ -3210,8 +3741,7 @@ class _TrashPageState extends State<_TrashPage> {
                                           : Text(n.h,
                                               style: TextStyle(
                                                   fontFamily:
-                                                      fontFamilyFor(state
-                                                          .settings.font),
+                                                      state.fontFamily,
                                                   fontSize: 18,
                                                   fontWeight:
                                                       FontWeight.w700,
@@ -3240,7 +3770,7 @@ class _TrashPageState extends State<_TrashPage> {
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                       fontFamily:
-                                          fontFamilyFor(state.settings.font),
+                                          state.fontFamily,
                                       fontSize:
                                           state.settings.size.toDouble(),
                                       height: 1.42,

@@ -7,13 +7,15 @@
 A private, on-device notebook for Android. No account, no cloud, no
 analytics — everything you write stays on your phone.
 
-Thoughts 2.0.0 is a complete Flutter rebuild of Thoughts 1.5.1,
-keeping its quiet green-grey identity, its exact colours, and its
-backup format, while adding the features and feel a daily notebook
-deserves.
+Thoughts 2.5.0 is a complete Flutter rebuild of Thoughts 1.5.1,
+keeping its quiet green identity and its backup format, while
+adding the features and feel a daily notebook deserves. The 2.5
+update adds greeting customization, an importable custom
+typeface, a warmer low-glare light theme, and fixes for sheet
+keyboard handling and deleted-note persistence.
 
 - Package: `com.thoughts.app`
-- Version: 2.0.0
+- Version: 2.5.0
 - Minimum Android: 7.0 (API 24)
 
 ## Features
@@ -56,18 +58,23 @@ deserves.
 - Spring motion on every touch: press-scale buttons, animated list,
   morphing send/copy icons, popping stars, draggable sheets,
   theme cross-fade, swipe actions with haptics
-- System / Light / Dark themes, Serif / Sans / Mono typefaces,
-  text size, show-time, haptics, reduce-motion and
+- System / Light / Dark themes (warm, low-glare light palette),
+  Serif / Sans / Mono typefaces plus your own imported
+  **custom TTF/OTF typeface**, kept on-device until you delete it
+- **Greeting customization**: time-based greeting periods with
+  your own hours and words (`{name}` placeholder), greeting size,
+  live preview in Settings
+- Text size, show-time, haptics, reduce-motion and
   confirm-before-delete preferences
 
 ## Coming from Thoughts 1.5.1
 
 The package name changed (`com.abybijo.thoughts` → `com.thoughts.app`),
-so 2.0.0 installs as a new app and cannot read the old app's private
+so 2.x installs as a new app and cannot read the old app's private
 storage. Your notes move in one step:
 
 1. In old Thoughts: Settings → Backup → **Export backup**
-2. Install Thoughts 2.0.0
+2. Install Thoughts 2.5.0
 3. In new Thoughts: Settings → Backup → **Import backup**, pick that file
 
 Favorites, dates, edits and Recently deleted all come across.

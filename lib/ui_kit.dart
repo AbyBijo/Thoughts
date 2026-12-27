@@ -78,31 +78,39 @@ class Palette {
   final Color field;
   final Color danger;
 
+  // Light palette (2.5): warm ivory paper instead of the old
+  // cool near-white, which glared on first open. Warm hues at
+  // low saturation read as calm; the deep green stays as the
+  // identity accent, not a dominant surface. Text contrast on
+  // bg: ink ~12.1:1, muted ~5.2:1, accent ~5.7:1 (WCAG AA for
+  // body text), white on accent ~6.4:1. No blue anywhere.
   static const Palette light = Palette(
     dark: false,
-    bg: Color(0xFFF2F3EF),
-    surface: Color(0xFFFAFAF7),
-    ink: Color(0xFF1C2420),
-    muted: Color(0xFF6B746F),
-    faint: Color(0xFF9AA39E),
-    line: Color(0xFFDCDFD8),
-    accent: Color(0xFF2F5D55),
+    bg: Color(0xFFF6F1E7),
+    surface: Color(0xFFFCF9F2),
+    ink: Color(0xFF26302A),
+    muted: Color(0xFF5C685E),
+    faint: Color(0xFF8A948A),
+    line: Color(0xFFE3DCCB),
+    accent: Color(0xFF35685C),
     accentOn: Color(0xFFFFFFFF),
-    field: Color(0xFFEAECE6),
-    danger: Color(0xFFB3473F),
+    field: Color(0xFFEFE8D8),
+    danger: Color(0xFFB04A42),
   );
 
+  // Dark palette harmonised with the warm light theme: same
+  // green family, a touch warmer neutrals, mint accent kept.
   static const Palette darkPalette = Palette(
     dark: true,
-    bg: Color(0xFF111513),
-    surface: Color(0xFF181D1A),
-    ink: Color(0xFFE8EBE6),
-    muted: Color(0xFF9AA39E),
-    faint: Color(0xFF6A726D),
-    line: Color(0xFF262D29),
-    accent: Color(0xFF8DBFB0),
+    bg: Color(0xFF121613),
+    surface: Color(0xFF1A201C),
+    ink: Color(0xFFE9EDE4),
+    muted: Color(0xFFA3AEA2),
+    faint: Color(0xFF6E7A6E),
+    line: Color(0xFF28302A),
+    accent: Color(0xFF93C4B2),
     accentOn: Color(0xFF0F1A16),
-    field: Color(0xFF1F2522),
+    field: Color(0xFF212923),
     danger: Color(0xFFE39A92),
   );
 
@@ -160,8 +168,22 @@ class Feel {
   static void confirm() => thud();
 }
 
-String fontFamilyFor(int font) =>
-    font == 1 ? 'sans-serif' : font == 2 ? 'monospace' : 'serif';
+/// 0 serif, 1 sans, 2 mono, 3 imported custom font. Custom
+/// falls back to Sans whenever no loaded family is supplied
+/// (font missing/corrupt/not yet loaded), so text never renders
+/// in a broken or invisible face.
+String fontFamilyFor(int font, {String customFamily = ''}) {
+  switch (font) {
+    case 1:
+      return 'sans-serif';
+    case 2:
+      return 'monospace';
+    case 3:
+      return customFamily.isNotEmpty ? customFamily : 'sans-serif';
+    default:
+      return 'serif';
+  }
+}
 
 /// Every tappable in the app: scales to 0.97 under the finger with a
 /// spring back, optional haptic tick, no ripple.
@@ -593,13 +615,26 @@ class FilterChipPill extends StatelessWidget {
   }
 }
 
-/// Bottom sheet with drag handle; draggable, flick to dismiss.
+/// Bottom sheet with drag handle.
+///
+/// Height is intrinsic to the content (capped at 92% of the
+/// screen), and the whole sheet rides ABOVE the keyboard via
+/// viewInsets padding. Before 2.5 this was a
+/// DraggableScrollableSheet fixed at a fraction of the screen
+/// with the keyboard padding applied *inside* it: the sheet
+/// never rose past half the screen and the keyboard covered
+/// the field being edited (name edit, reported 2026-12-27).
+/// Now the field and its Save button are always visible above
+/// the keyboard, and short sheets no longer leave a blank
+/// half-screen under their content. [initialSize] is kept as
+/// the maximum-height fraction for tall content.
 Future<T?> showThoughtsSheet<T>(
   BuildContext context, {
   required Palette palette,
   required Widget Function(BuildContext, ScrollController) builder,
-  double initialSize = 0.5,
+  double initialSize = 0.92,
 }) {
+  final scrollController = ScrollController();
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
@@ -614,47 +649,43 @@ Future<T?> showThoughtsSheet<T>(
       reverseCurve: kIosCurve,
     ),
     builder: (context) {
-      return DraggableScrollableSheet(
-        initialChildSize: initialSize,
-        minChildSize: 0.25,
-        maxChildSize: 0.92,
-        expand: false,
-        snap: true,
-        snapSizes: <double>[initialSize],
-        // Dragging below the resting size dismisses with the
-        // finger instead of sticking at the minimum extent.
-        shouldCloseOnMinExtent: true,
-        builder: (context, scrollController) {
-          return AnimatedPadding(
-            // Ride up with the keyboard so prompt fields and their
-            // buttons are never covered; animates with the IME.
-            duration: Feel.d(Motion.small),
-            curve: kIosCurve,
-            padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom),
-            child: Container(
+      final media = MediaQuery.of(context);
+      final maxHeight = media.size.height *
+          (initialSize < 0.5 ? 0.92 : initialSize.clamp(0.5, 0.95));
+      return AnimatedPadding(
+        // Ride up with the keyboard so prompt fields and their
+        // buttons are never covered; animates with the IME.
+        duration: Feel.d(Motion.small),
+        curve: kIosCurve,
+        padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: Container(
             decoration: BoxDecoration(
               color: palette.surface,
               borderRadius:
                   const BorderRadius.vertical(top: Radius.circular(24)),
             ),
-            child: Column(
-              children: [
-                const SizedBox(height: 10),
-                Container(
-                  width: 40,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    color: palette.line,
-                    borderRadius: BorderRadius.circular(3),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 40,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: palette.line,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
                   ),
-                ),
-                Expanded(child: builder(context, scrollController)),
-              ],
+                  Flexible(child: builder(context, scrollController)),
+                ],
+              ),
             ),
-            ),
-          );
-        },
+          ),
+        ),
       );
     },
   );
