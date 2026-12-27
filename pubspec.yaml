@@ -1,6 +1,6 @@
 name: thoughts
 description: "Thoughts — a private, on-device notebook. Catch your thoughts. Revisit anytime."
-version: 2.5.0+2
+version: 2.6.0+4
 publish_to: "none"
 
 environment:

@@ -1,5 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Native haptics (2.6): Flutter HapticFeedback is silently
+         ignored when system touch vibration is off, so Thoughts
+         vibrates directly, gated by its own in-app toggle. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:name="android.hardware.fingerprint" android:required="false" />
 
     <application

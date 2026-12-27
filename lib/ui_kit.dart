@@ -142,30 +142,53 @@ class Palette {
 }
 
 /// Global motion/haptic preferences, updated by the controller.
+///
+/// Haptics (2.6) go through the native Vibrator (thoughts/platform
+/// 'vibrate', VIBRATE permission declared), NOT Flutter's
+/// HapticFeedback: that API is only a request to Android's
+/// touch-feedback system and is silently ignored when system touch
+/// vibration is off or on some OEM skins -- on the owner's phone
+/// the toggle did nothing at all (reported 2026-12-27, same
+/// failure as Keel). Native patterns are felt regardless of the
+/// system touch-feedback setting, and are still gated by the
+/// in-app toggle here, in one place.
 class Feel {
   static bool reduceMotion = false;
   static bool haptics = true;
 
+  static const MethodChannel _channel =
+      MethodChannel('thoughts/platform');
+
   static Duration d(int millis) =>
       reduceMotion ? Duration.zero : Duration(milliseconds: millis);
 
-  static void tick() {
-    if (haptics) HapticFeedback.selectionClick();
+  static void _buzz(String kind) {
+    if (!haptics) return;
+    // Fire and forget: a haptic must never surface as an error
+    // (missing plugin in tests, no vibrator, OEM refusal).
+    _channel
+        .invokeMethod<bool>('vibrate', <String, Object?>{'kind': kind})
+        .catchError((Object _) => false);
   }
 
-  static void thud() {
-    if (haptics) HapticFeedback.mediumImpact();
-  }
+  /// Light tick: taps, press, segmented/chip selection.
+  static void tick() => _buzz('tick');
 
-  static void success() {
-    if (haptics) HapticFeedback.lightImpact();
-  }
+  /// Medium thud: long-press, shake/error, pin/star swipe commit.
+  static void thud() => _buzz('thud');
+
+  /// Success pattern (double pulse): save, copy, unlock, toggle-on
+  /// preview in Settings.
+  static void success() => _buzz('success');
 
   /// A toggle / segmented / chip changed value.
   static void select() => tick();
 
-  /// A destructive or committing action landed.
-  static void confirm() => thud();
+  /// Stronger double: delete landed, swipe detach threshold.
+  static void confirm() => _buzz('confirm');
+
+  /// Magnetic-detach moment in a swipe (same strong double).
+  static void detach() => _buzz('confirm');
 }
 
 /// 0 serif, 1 sans, 2 mono, 3 imported custom font. Custom
@@ -1130,6 +1153,292 @@ class _MarkdownTextState extends State<MarkdownText> {
         decorationColor: palette.accent.withValues(alpha: 0.5),
       ),
       recognizer: recognizer,
+    );
+  }
+}
+
+// ------------------------------------------------------ magnetic swipe
+
+/// Swipe-to-act card with an Android-16-style magnetic detachment
+/// feel (2.6), replacing Dismissible, which cannot express it:
+///
+/// - The card follows the finger with a slight stretch toward the
+///   swipe direction; the action background behind it reveals,
+///   deepens in colour, and its icon grows as progress builds.
+/// - Crossing the threshold is the magnetic moment: the card
+///   settles with a small scale pop, the icon pops, and a strong
+///   double haptic tick fires (Feel.detach, toggle-gated).
+///   Dragging back below the threshold re-attaches with a light
+///   tick.
+/// - Release past the threshold (or a fast fling): swipe right
+///   commits the secondary action (favorite) and springs back
+///   elastically; swipe left asks [confirmDelete] (the confirm
+///   dialog when that setting is on), then the card detaches,
+///   flies out, and its height collapses before [onDeleted]
+///   removes it -- the undo bar is the caller's, as before.
+/// - Release before the threshold springs back with easeOutBack.
+/// - Reduce motion: no stretch, no pop, no fly/collapse
+///   animation; the card still follows the finger (that is the
+///   gesture itself) and commits/removes instantly.
+///
+/// Horizontal-drag recognizer only, so vertical list scrolling
+/// wins vertical movement and long-press still opens the action
+/// sheet (movement past touch slop cancels long-press, as with
+/// Dismissible before).
+class MagneticSwipeCard extends StatefulWidget {
+  const MagneticSwipeCard({
+    super.key,
+    required this.palette,
+    required this.child,
+    required this.rightIcon,
+    required this.rightColor,
+    required this.onSwipeRight,
+    required this.confirmDelete,
+    required this.onDeleted,
+  });
+
+  final Palette palette;
+  final Widget child;
+
+  /// Revealed by swiping right (favorite); colour/icon reflect
+  /// the action that will happen.
+  final IconData rightIcon;
+  final Color rightColor;
+  final VoidCallback onSwipeRight;
+
+  /// Swipe-left commit gate: show the confirm dialog if that
+  /// setting is on; return true to delete.
+  final Future<bool> Function() confirmDelete;
+
+  /// Called after fly-out + collapse; remove the note here.
+  final VoidCallback onDeleted;
+
+  @override
+  State<MagneticSwipeCard> createState() => _MagneticSwipeCardState();
+}
+
+class _MagneticSwipeCardState extends State<MagneticSwipeCard>
+    with SingleTickerProviderStateMixin {
+  double _dx = 0;
+  double _width = 320;
+  int _detached = 0; // -1 delete side, 0 attached, 1 favorite side
+  bool _busy = false; // dialog / fly-out / collapse in progress
+  bool _gone = false;
+
+  late final AnimationController _anim =
+      AnimationController(vsync: this);
+  double _from = 0;
+  double _to = 0;
+  Curve _curve = Curves.easeOut;
+
+  Palette get p => widget.palette;
+  double get _threshold => _width * 0.3 < 96 ? _width * 0.3 : 96;
+
+  @override
+  void initState() {
+    super.initState();
+    _anim.addListener(() {
+      if (!mounted) return;
+      final t = _curve.transform(_anim.value);
+      setState(() => _dx = _from + (_to - _from) * t);
+    });
+  }
+
+  @override
+  void dispose() {
+    _anim.dispose();
+    super.dispose();
+  }
+
+  Future<void> _animateDx(double to, int millis, Curve curve) async {
+    if (Feel.reduceMotion || millis <= 0) {
+      if (mounted) setState(() => _dx = to);
+      return;
+    }
+    _from = _dx;
+    _to = to;
+    _curve = curve;
+    _anim.duration = Duration(milliseconds: millis);
+    try {
+      await _anim.forward(from: 0);
+    } catch (_) {
+      // Ticker cancelled by a new drag / disposal: the finger or
+      // the removal owns the card now.
+    }
+  }
+
+  void _onDragStart(DragStartDetails _) {
+    if (_busy) return;
+    _anim.stop();
+  }
+
+  void _onDragUpdate(DragUpdateDetails details) {
+    if (_busy) return;
+    setState(() {
+      _dx = (_dx + details.delta.dx)
+          .clamp(-_width * 0.85, _width * 0.65);
+      final sign = _dx.abs() >= _threshold
+          ? (_dx < 0 ? -1 : 1)
+          : (_dx.abs() < _threshold * 0.85 ? 0 : _detached);
+      if (sign != _detached) {
+        if (sign != 0) {
+          Feel.detach(); // magnetic moment
+        } else {
+          Feel.tick(); // re-attached
+        }
+        _detached = sign;
+      }
+    });
+  }
+
+  Future<void> _springBack() async {
+    _detached = 0;
+    await _animateDx(0, 420, Curves.easeOutBack);
+    if (mounted && _dx.abs() < 0.5) setState(() => _dx = 0);
+  }
+
+  Future<void> _commitDelete() async {
+    if (_busy) return;
+    _busy = true;
+    // Settle at the detach point while the confirm dialog (if
+    // enabled) is up, so the card waits where it detached.
+    await _animateDx(-_threshold, 160, kIosCurve);
+    final ok = await widget.confirmDelete();
+    if (!mounted) return;
+    if (!ok) {
+      _busy = false;
+      await _springBack();
+      return;
+    }
+    Feel.confirm();
+    await _animateDx(-(_width + 32), 240, Curves.easeIn);
+    if (!mounted) return;
+    setState(() => _gone = true);
+    final collapse = Feel.d(Motion.medium);
+    if (collapse > Duration.zero) {
+      await Future<void>.delayed(collapse);
+    }
+    if (mounted) widget.onDeleted();
+  }
+
+  void _onDragEnd(DragEndDetails details) {
+    if (_busy) return;
+    final vx = details.velocity.pixelsPerSecond.dx;
+    final fling = vx.abs() > 650 && _dx.abs() > 40;
+    final commitRight =
+        _detached == 1 || (fling && vx > 0 && _dx > 0);
+    final commitLeft =
+        _detached == -1 || (fling && vx < 0 && _dx < 0);
+    if (commitLeft) {
+      _commitDelete();
+    } else if (commitRight) {
+      Feel.thud();
+      widget.onSwipeRight();
+      _springBack();
+    } else {
+      _springBack();
+    }
+  }
+
+  Widget _background() {
+    final deleting = _dx < 0;
+    final progress =
+        (_dx.abs() / _threshold).clamp(0.0, 1.0).toDouble();
+    final color = deleting ? p.danger : widget.rightColor;
+    final icon =
+        deleting ? Icons.delete_outline_rounded : widget.rightIcon;
+    final detachedHere =
+        _detached != 0 && ((_detached < 0) == deleting);
+    return Positioned.fill(
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        alignment:
+            deleting ? Alignment.centerRight : Alignment.centerLeft,
+        decoration: BoxDecoration(
+          color: color.withValues(
+              alpha: _dx == 0
+                  ? 0
+                  : 0.08 + 0.16 * progress + (detachedHere ? 0.08 : 0)),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: AnimatedScale(
+          scale: Feel.reduceMotion
+              ? 1
+              : (0.7 + 0.35 * progress) * (detachedHere ? 1.22 : 1),
+          duration: Feel.d(Motion.small),
+          curve: kSpringCurve,
+          child: Icon(icon,
+              color: color.withValues(alpha: 0.35 + 0.65 * progress),
+              size: 24),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth.isFinite) {
+          _width = constraints.maxWidth;
+        }
+        final progress =
+            (_dx.abs() / _threshold).clamp(0.0, 1.0).toDouble();
+        final stretch = Feel.reduceMotion
+            ? 1.0
+            : 1 + 0.035 * progress;
+        return AnimatedSize(
+          duration: Feel.d(Motion.medium),
+          curve: kIosCurve,
+          alignment: Alignment.topCenter,
+          child: _gone
+              ? const SizedBox(width: double.infinity, height: 0)
+              : Semantics(
+                  customSemanticsActions: <CustomSemanticsAction,
+                      VoidCallback>{
+                    const CustomSemanticsAction(label: 'Delete'):
+                        _commitDelete,
+                    const CustomSemanticsAction(
+                        label: 'Toggle favorite'): () {
+                      Feel.thud();
+                      widget.onSwipeRight();
+                    },
+                  },
+                  child: GestureDetector(
+                    onHorizontalDragStart: _onDragStart,
+                    onHorizontalDragUpdate: _onDragUpdate,
+                    onHorizontalDragEnd: _onDragEnd,
+                    onHorizontalDragCancel: () {
+                      if (!_busy) _springBack();
+                    },
+                    child: Stack(
+                      children: [
+                        _background(),
+                        Transform.translate(
+                          offset: Offset(_dx, 0),
+                          child: Transform(
+                            alignment: _dx < 0
+                                ? Alignment.centerRight
+                                : Alignment.centerLeft,
+                            transform: Matrix4.diagonal3Values(
+                                stretch, 1, 1),
+                            child: AnimatedScale(
+                              scale: Feel.reduceMotion
+                                  ? 1
+                                  : (_detached != 0 ? 1.018 : 1),
+                              duration: Feel.d(Motion.small),
+                              curve: kSpringCurve,
+                              child: widget.child,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+        );
+      },
     );
   }
 }

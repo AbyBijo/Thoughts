@@ -9,6 +9,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.OpenableColumns
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
@@ -28,6 +31,12 @@ import java.util.concurrent.Executors
  * - setSecure: FLAG_SECURE (recents blur) tied to app lock
  * - biometricAvailable / biometricAuth: framework BiometricPrompt
  *   (API 28+), PIN fallback lives in Dart
+ * - vibrate: native haptic patterns (tick/thud/success/confirm).
+ *   Flutter's HapticFeedback is a request to the system
+ *   touch-feedback service and is silently ignored when touch
+ *   vibration is off / on some OEM skins; vibrating directly
+ *   (VIBRATE permission) is felt regardless. The in-app toggle
+ *   gates every call in Dart (Feel), never here.
  */
 class MainActivity : FlutterActivity() {
 
@@ -178,10 +187,62 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(true)
                 }
+                "vibrate" -> {
+                    vibrate(call.argument<String>("kind") ?: "tick")
+                    result.success(true)
+                }
                 "biometricAvailable" -> result.success(biometricAvailable())
                 "biometricAuth" -> biometricAuth(result)
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    private fun vibrate(kind: String) {
+        try {
+            val vibrator: Vibrator? =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    getSystemService(VibratorManager::class.java)
+                        ?.defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    getSystemService(VIBRATOR_SERVICE) as? Vibrator
+                }
+            if (vibrator == null || !vibrator.hasVibrator()) return
+            // Distinct, clearly felt patterns. Amplitudes are
+            // 1..255; timings in ms (waveform: wait, buzz, wait,
+            // buzz). Tick stays short/light because it fires on
+            // ordinary taps; confirm is the strongest double.
+            val timings: LongArray
+            val amplitudes: IntArray
+            when (kind) {
+                "thud" -> {
+                    timings = longArrayOf(0, 35)
+                    amplitudes = intArrayOf(0, 200)
+                }
+                "success" -> {
+                    timings = longArrayOf(0, 25, 60, 35)
+                    amplitudes = intArrayOf(0, 160, 0, 200)
+                }
+                "confirm" -> {
+                    timings = longArrayOf(0, 40, 50, 55)
+                    amplitudes = intArrayOf(0, 220, 0, 255)
+                }
+                else -> { // tick
+                    timings = longArrayOf(0, 14)
+                    amplitudes = intArrayOf(0, 110)
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(
+                    VibrationEffect.createWaveform(timings, amplitudes, -1)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(timings, -1)
+            }
+        } catch (_: Exception) {
+            // A haptic must never crash the app.
         }
     }
 

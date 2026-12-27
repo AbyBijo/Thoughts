@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:thoughts/main.dart';
+import 'package:thoughts/ui_kit.dart' show Feel;
 
 void main() {
   // A short timeout so any future hang fails in ~90 seconds with
@@ -134,6 +135,24 @@ void main() {
       ),
       findsNothing,
     );
+
+    // Regression (on-device crash 2026-12-27): with reduce motion
+    // on, Feel.d() returns Duration.zero, and animateTo with a
+    // zero duration threw LateInitializationError from inside
+    // DrivenScrollActivity when submitting. Submit again with
+    // reduce motion on and the pinned section present; the save
+    // must land and no exception may surface.
+    Feel.reduceMotion = true;
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Write a thought…'),
+        'Second thought');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+    expectNoException('saving with reduce motion');
+    expect(find.textContaining('Second thought'), findsWidgets);
+    Feel.reduceMotion = false;
 
     // Drain the send-check timer (950 ms), the pin toast timer
     // (4200 ms) and stop the cursor blink, so no timer is left

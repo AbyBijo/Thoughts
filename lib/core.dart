@@ -499,6 +499,11 @@ class Settings {
     this.pinHash = '',
     List<GreetingPeriod>? greetingPeriods,
     this.greetingSize = 30,
+    this.greetingAlign = 0,
+    this.greetingShowDate = true,
+    this.greetingShowName = true,
+    this.greetingFont = 0,
+    this.greetingWeight = 1,
     this.customFontName = '',
     this.customFontFamily = '',
   }) : greetingPeriods = greetingPeriods ?? defaultGreetingPeriods();
@@ -534,6 +539,19 @@ class Settings {
   /// Header greeting size in px (2.5). 30 is the pre-2.5 size.
   int greetingSize;
 
+  /// Greeting presentation (2.6), edited on its own page.
+  /// greetingAlign: 0 left, 1 centre, 2 right (0 = pre-2.6 look).
+  /// greetingFont: 0 serif, 1 sans, 2 mono, 3 custom import
+  /// (0 = pre-2.6 serif). greetingWeight: 0 regular, 1 semibold
+  /// (pre-2.6), 2 bold. greetingShowName=false renders every
+  /// period with an empty name, so {name} disappears cleanly
+  /// without editing each period's words.
+  int greetingAlign;
+  bool greetingShowDate;
+  bool greetingShowName;
+  int greetingFont;
+  int greetingWeight;
+
   /// Imported typeface (2.5): display name shown in Settings and
   /// the FontLoader family it was registered under. Empty = none.
   /// The font file itself lives in app-private storage; deleting
@@ -565,6 +583,11 @@ class Settings {
         'greetingPeriods':
             greetingPeriods.map((g) => g.toJson()).toList(),
         'greetingSize': greetingSize,
+        'greetingAlign': greetingAlign,
+        'greetingShowDate': greetingShowDate,
+        'greetingShowName': greetingShowName,
+        'greetingFont': greetingFont,
+        'greetingWeight': greetingWeight,
         'customFontName': customFontName,
         'customFontFamily': customFontFamily,
       };
@@ -610,6 +633,14 @@ class Settings {
         pinHash: (j['pinHash'] as String?) ?? '',
         greetingPeriods: periods,
         greetingSize: greetingSize,
+        greetingAlign:
+            ((j['greetingAlign'] as num?)?.toInt() ?? 0).clamp(0, 2),
+        greetingShowDate: j['greetingShowDate'] != false,
+        greetingShowName: j['greetingShowName'] != false,
+        greetingFont:
+            ((j['greetingFont'] as num?)?.toInt() ?? 0).clamp(0, 3),
+        greetingWeight:
+            ((j['greetingWeight'] as num?)?.toInt() ?? 1).clamp(0, 2),
         customFontName: (j['customFontName'] as String?) ?? '',
         customFontFamily: (j['customFontFamily'] as String?) ?? '',
       );

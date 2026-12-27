@@ -7,15 +7,18 @@
 A private, on-device notebook for Android. No account, no cloud, no
 analytics — everything you write stays on your phone.
 
-Thoughts 2.5.0 is a complete Flutter rebuild of Thoughts 1.5.1,
+Thoughts 2.6.0 is a complete Flutter rebuild of Thoughts 1.5.1,
 keeping its quiet green identity and its backup format, while
 adding the features and feel a daily notebook deserves. The 2.5
-update adds greeting customization, an importable custom
+update added greeting customization, an importable custom
 typeface, a warmer low-glare light theme, and fixes for sheet
-keyboard handling and deleted-note persistence.
+keyboard handling and deleted-note persistence. The 2.6 update
+gives greeting customization and About their own pages, adds a
+magnetic-detachment swipe, native haptics that are actually
+felt, and declutters Settings and the composer.
 
 - Package: `com.thoughts.app`
-- Version: 2.5.0
+- Version: 2.6.0
 - Minimum Android: 7.0 (API 24)
 
 ## Features
@@ -74,7 +77,7 @@ so 2.x installs as a new app and cannot read the old app's private
 storage. Your notes move in one step:
 
 1. In old Thoughts: Settings → Backup → **Export backup**
-2. Install Thoughts 2.5.0
+2. Install Thoughts 2.6.0
 3. In new Thoughts: Settings → Backup → **Import backup**, pick that file
 
 Favorites, dates, edits and Recently deleted all come across.

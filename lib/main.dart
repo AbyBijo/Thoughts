@@ -1,4 +1,4 @@
-// Thoughts 2.5.0 — a private, on-device notebook.
+// Thoughts 2.6.0 — a private, on-device notebook.
 // Flutter rebuild of Thoughts 1.5.1 (com.thoughts.app).
 // Catch your thoughts. Revisit anytime.
 import 'dart:async';
@@ -16,7 +16,7 @@ import 'crypto.dart';
 import 'platform.dart';
 import 'ui_kit.dart';
 
-const String kVersion = '2.5.0';
+const String kVersion = '2.6.0';
 
 String _decodeUtf8(Uint8List bytes) => utf8.decode(bytes);
 
@@ -650,12 +650,31 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _scrollToBottom() {
-    if (!_listScroll.hasClients) return;
-    _listScroll.animateTo(
-      _listScroll.position.maxScrollExtent,
-      duration: Feel.d(Motion.large),
-      curve: kIosCurve,
-    );
+    // Scrolling is decoration on top of a save that has already
+    // succeeded -- it must never throw back into _submit.
+    if (!mounted || !_listScroll.hasClients) return;
+    if (_listScroll.positions.length != 1) return;
+    final position = _listScroll.position;
+    if (!position.hasContentDimensions) return;
+    final target = position.maxScrollExtent;
+    if ((target - position.pixels).abs() < 0.5) return;
+    final duration = Feel.d(Motion.large);
+    if (duration == Duration.zero) {
+      // Reduce motion. Never animateTo with a zero duration: the
+      // DrivenScrollActivity's controller ticks synchronously
+      // inside its own constructor, before its late _controller
+      // field is assigned, and throws LateInitializationError
+      // (on-device crash, 2026-12-27). Jump instead -- instant is
+      // exactly what reduce motion asks for.
+      position.jumpTo(target);
+      return;
+    }
+    // If the user grabs the list mid-animation the activity is
+    // replaced; swallow that completion rather than surfacing it
+    // as an unhandled async error.
+    _listScroll
+        .animateTo(target, duration: duration, curve: kIosCurve)
+        .catchError((Object _) {});
   }
 
   List<Note> get _visible {
@@ -1126,19 +1145,44 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _header() {
+    final settings = state.settings;
+    final align = switch (settings.greetingAlign) {
+      1 => CrossAxisAlignment.center,
+      2 => CrossAxisAlignment.end,
+      _ => CrossAxisAlignment.start,
+    };
+    final textAlign = switch (settings.greetingAlign) {
+      1 => TextAlign.center,
+      2 => TextAlign.end,
+      _ => TextAlign.start,
+    };
+    final name = settings.greetingShowName ? settings.name : '';
+    final greeting =
+        resolveGreeting(settings.greetingPeriods, name);
+    final weight = switch (settings.greetingWeight) {
+      0 => FontWeight.w400,
+      2 => FontWeight.w700,
+      _ => FontWeight.w600,
+    };
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 10),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: align,
         children: [
-          Text(Fmt.headerDate(),
-              style: TextStyle(
-                  fontFamily: 'sans-serif',
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  letterSpacing: 0.3,
-                  color: p.muted)),
-          const SizedBox(height: 5),
+          if (settings.greetingShowDate) ...[
+            SizedBox(
+              width: double.infinity,
+              child: Text(Fmt.headerDate(),
+                  textAlign: textAlign,
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: 0.3,
+                      color: p.muted)),
+            ),
+            const SizedBox(height: 5),
+          ],
           AnimatedSwitcher(
             duration: Feel.d(Motion.medium),
             switchInCurve: kIosCurve,
@@ -1152,23 +1196,28 @@ class _HomePageState extends State<HomePage> {
                 child: child,
               ),
             ),
-            child: Builder(
-                key: ValueKey<String>(
-                    '${resolveGreeting(state.settings.greetingPeriods, state.settings.name)}|${state.settings.greetingSize}'),
-                builder: (context) {
-              final greeting = resolveGreeting(
-                  state.settings.greetingPeriods, state.settings.name);
-              return Text(
+            child: SizedBox(
+              // Full width so centre/right alignment has room to
+              // act; the key carries every presentation setting so
+              // changing any of them animates to the new look.
+              width: double.infinity,
+              key: ValueKey<String>(
+                  '$greeting|${settings.greetingSize}|${settings.greetingAlign}|${settings.greetingFont}|${settings.greetingWeight}'),
+              child: Text(
                 greeting,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                textAlign: textAlign,
                 style: TextStyle(
-                    fontFamily: 'serif',
-                    fontSize: state.settings.greetingSize.toDouble(),
-                    fontWeight: FontWeight.w600,
+                    fontFamily: fontFamilyFor(settings.greetingFont,
+                        customFamily: state.customFontLoaded
+                            ? settings.customFontFamily
+                            : ''),
+                    fontSize: settings.greetingSize.toDouble(),
+                    fontWeight: weight,
                     color: p.ink),
-              );
-            }),
+              ),
+            ),
           ),
         ],
       ),
@@ -1715,52 +1764,32 @@ class _HomePageState extends State<HomePage> {
     final cardKey = _cardKeys.putIfAbsent(n.id, () => GlobalKey());
     final highlighted = _highlightId == n.id;
 
-    Widget swipeBg(Alignment alignment, IconData icon, Color color) {
-      return Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 22),
-        alignment: alignment,
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.16),
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Icon(icon, color: color, size: 24),
-      );
-    }
-
-    return Dismissible(
-      key: ValueKey<String>('dismiss-${n.id}'),
-      movementDuration: Feel.d(Motion.medium),
-      resizeDuration: Feel.d(Motion.medium),
-      background: swipeBg(
-          Alignment.centerLeft,
-          n.favorite ? Icons.star_border_rounded : Icons.star_rounded,
-          p.accent),
-      secondaryBackground: swipeBg(
-          Alignment.centerRight, Icons.delete_outline_rounded, p.danger),
-      confirmDismiss: (direction) async {
-        if (direction == DismissDirection.startToEnd) {
-          Feel.thud();
-          _toggleFavorite(n);
-          return false;
-        }
-        if (settings.confirmDelete) {
-          final ok = await _confirm(
-            title: 'Delete this thought?',
-            body: 'It moves to Recently deleted in Settings, where you can restore it.',
-            action: 'Delete',
-            destructive: true,
-          );
-          if (!ok) return false;
-        }
-        return true;
+    // Magnetic-detachment swipe (2.6): right = favorite (springs
+    // back), left = delete (confirm gate, fly-out, collapse,
+    // undo bar). See MagneticSwipeCard in ui_kit.dart.
+    return MagneticSwipeCard(
+      key: ValueKey<String>('swipe-${n.id}'),
+      palette: p,
+      rightIcon: n.favorite
+          ? Icons.star_border_rounded
+          : Icons.star_rounded,
+      rightColor: p.accent,
+      onSwipeRight: () => _toggleFavorite(n),
+      confirmDelete: () async {
+        if (!settings.confirmDelete) return true;
+        return _confirm(
+          title: 'Delete this thought?',
+          body: 'It moves to Recently deleted in Settings, where you can restore it.',
+          action: 'Delete',
+          destructive: true,
+        );
       },
-      onDismissed: (_) {
-        Feel.confirm();
+      onDeleted: () {
         if (_editingId == n.id) _cancelEdit();
         state.store.trashNote(n);
         state.saveNotes();
         state.refresh();
+        if (!mounted) return;
         showThoughtsToast(
           context,
           palette: p,
@@ -1783,7 +1812,7 @@ class _HomePageState extends State<HomePage> {
           child: AnimatedContainer(
             duration: Feel.d(Motion.medium),
             curve: kIosCurve,
-            padding: const EdgeInsets.fromLTRB(18, 15, 14, 10),
+            padding: const EdgeInsets.fromLTRB(18, 15, 8, 6),
             decoration: BoxDecoration(
               color: p.surface,
               borderRadius: BorderRadius.circular(18),
@@ -1924,9 +1953,16 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ),
                   ),
+                // Word count left, star + copy hard against the
+                // card's right corner (2.6 -- they floated
+                // centre-right before: a loose Flexible plus a
+                // Spacer split the free space, and generous right
+                // padding inset them further). Expanded takes all
+                // free space, so the icons are right-justified at
+                // every card width; 40px touch targets.
                 Row(
                   children: [
-                    Flexible(
+                    Expanded(
                       child: Text(
                         '${n.wordCount} ${n.wordCount == 1 ? 'word' : 'words'}',
                         maxLines: 1,
@@ -1937,36 +1973,43 @@ class _HomePageState extends State<HomePage> {
                             color: p.faint),
                       ),
                     ),
-                    const Spacer(),
                     Pressable(
                       semanticsLabel:
                           n.favorite ? 'Remove favorite' : 'Add favorite',
                       onTap: () => _toggleFavorite(n),
-                      child: Padding(
-                        padding: const EdgeInsets.all(7),
-                        child: PopIcon(
-                          icon: n.favorite
-                              ? Icons.star_rounded
-                              : Icons.star_border_rounded,
-                          active: n.favorite,
-                          activeColor: p.accent,
-                          inactiveColor: p.faint,
-                          size: 20,
+                      child: SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: Center(
+                          child: PopIcon(
+                            icon: n.favorite
+                                ? Icons.star_rounded
+                                : Icons.star_border_rounded,
+                            active: n.favorite,
+                            activeColor: p.accent,
+                            inactiveColor: p.faint,
+                            size: 20,
+                          ),
                         ),
                       ),
                     ),
                     Pressable(
                       semanticsLabel: 'Copy thought',
                       onTap: () => _copyNote(n),
-                      child: Padding(
-                        padding: const EdgeInsets.all(7),
-                        child: MorphCheckIcon(
-                          icon: Icons.copy_outlined,
-                          checked: _copiedId == n.id,
-                          color: _copiedId == n.id ? p.accent : p.faint,
-                          size: 19,
+                      child: SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: Center(
+                          child: MorphCheckIcon(
+                            icon: Icons.copy_outlined,
+                            checked: _copiedId == n.id,
+                            color:
+                                _copiedId == n.id ? p.accent : p.faint,
+                            size: 19,
+                          ),
                         ),
                       ),
+                    ),
                     ),
                   ],
                 ),
@@ -2088,7 +2131,7 @@ class _HomePageState extends State<HomePage> {
                   : const SizedBox(width: double.infinity),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -2264,27 +2307,15 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ],
                   ),
+                  // Word count only, hard right (2.6: the "Only on
+                  // this device" label was removed at the owner's
+                  // request -- the space is reclaimed and this row
+                  // is tighter than the old two-label row).
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(44, 7, 4, 2),
+                    padding: const EdgeInsets.fromLTRB(44, 5, 4, 0),
                     child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        // Flexible, not fixed: the two labels together
-                        // are wider than this row at narrow widths /
-                        // large font scales (and in the test font,
-                        // where every glyph is 1em: 26 glyphs at
-                        // 11.5px + letterSpacing overflowed by 22px
-                        // in CI run #21). The left label ellipsizes;
-                        // the word count always stays visible.
-                        Expanded(
-                          child: Text('Only on this device',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontFamily: 'sans-serif',
-                                  fontSize: 11.5,
-                                  color: p.muted)),
-                        ),
-                        const SizedBox(width: 12),
                         ValueListenableBuilder<int>(
                           valueListenable: _words,
                           builder: (context, words, _) => Text(
@@ -2309,34 +2340,11 @@ class _HomePageState extends State<HomePage> {
 
   // ---------------------------------------------------------- settings
 
-  Widget _section(String title) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 26, 4, 10),
-      child: Text(title.toUpperCase(),
-          style: TextStyle(
-              fontFamily: 'sans-serif',
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.1,
-              color: p.faint)),
-    );
-  }
+  Widget _section(String title) => thoughtsSection(p, title);
 
-  Widget _card(List<Widget> children) {
-    return Container(
-      decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: p.line.withValues(alpha: 0.65)),
-      ),
-      child: Column(children: children),
-    );
-  }
+  Widget _card(List<Widget> children) => thoughtsCard(p, children);
 
-  Widget _hairline() => Padding(
-        padding: const EdgeInsets.only(left: 18),
-        child: Container(height: 1, color: p.line.withValues(alpha: 0.7)),
-      );
+  Widget _hairline() => thoughtsHairline(p);
 
   Widget _settingRow({
     required String title,
@@ -2344,51 +2352,17 @@ class _HomePageState extends State<HomePage> {
     Widget? trailing,
     VoidCallback? onTap,
     bool destructive = false,
-  }) {
-    final content = Padding(
-      padding: const EdgeInsets.fromLTRB(18, 15, 14, 15),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title,
-                    style: TextStyle(
-                        fontFamily: 'sans-serif',
-                        fontSize: 15.5,
-                        color: destructive ? p.danger : p.ink)),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 3),
-                  Text(subtitle,
-                      style: TextStyle(
-                          fontFamily: 'sans-serif',
-                          fontSize: 13,
-                          height: 1.35,
-                          color: p.muted)),
-                ],
-              ],
-            ),
-          ),
-          if (trailing != null) trailing,
-          if (onTap != null)
-            Icon(Icons.chevron_right_rounded, size: 20, color: p.faint),
-        ],
-      ),
-    );
-    if (onTap == null) return content;
-    return Pressable(scale: 0.99, onTap: onTap, child: content);
-  }
+  }) =>
+      thoughtsSettingRow(p,
+          title: title,
+          subtitle: subtitle,
+          trailing: trailing,
+          onTap: onTap,
+          destructive: destructive);
 
   Widget _toggleRow(String title, String? subtitle, bool value,
-      ValueChanged<bool> onChanged) {
-    return _settingRow(
-      title: title,
-      subtitle: subtitle,
-      trailing: ThoughtsSwitch(
-          palette: p, value: value, onChanged: onChanged),
-    );
-  }
+          ValueChanged<bool> onChanged) =>
+      thoughtsToggleRow(p, title, subtitle, value, onChanged);
 
   Widget _settingsPage() {
     final s = state.settings;
@@ -2619,7 +2593,15 @@ class _HomePageState extends State<HomePage> {
           ),
         ]),
         _section('Greeting'),
-        _greetingCard(),
+        _card([
+          _settingRow(
+            title: 'Greeting',
+            subtitle:
+                '"${currentGreeting(state)}"  ·  ${s.greetingSize} px  ·  ${const ['Left', 'Centre', 'Right'][s.greetingAlign]}',
+            onTap: () => pushThoughtsPage(
+                context, _GreetingPage(state: state, palette: p)),
+          ),
+        ]),
         _section('Preferences'),
         _card([
           _settingRow(
@@ -2668,10 +2650,24 @@ class _HomePageState extends State<HomePage> {
             state.saveSettings();
           }),
           _hairline(),
-          _toggleRow('Haptic feedback', null, s.haptics, (v) {
+          _toggleRow(
+              'Haptic feedback',
+              'Vibration for taps, saves, deletes and swipe detaches',
+              s.haptics, (v) {
             s.haptics = v;
             state.saveSettings();
+            // Preview immediately, so turning it on is felt, not
+            // just seen (2.6 native haptics).
+            if (v) Feel.success();
           }),
+          if (s.haptics) ...[
+            _hairline(),
+            _settingRow(
+              title: 'Test haptic',
+              subtitle: 'Feel the success pattern',
+              onTap: () => Feel.success(),
+            ),
+          ],
           _hairline(),
           _toggleRow('Reduce motion',
               'Use instant transitions and less movement', s.reduceMotion,
@@ -2824,415 +2820,15 @@ class _HomePageState extends State<HomePage> {
         ]),
         _section('About'),
         _card([
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 4),
-            child: Text('APPLICATION',
-                style: TextStyle(
-                    fontFamily: 'sans-serif',
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.1,
-                    color: p.faint)),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const ThoughtsLogo(size: 46),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Thoughts',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontFamily: 'serif',
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w600,
-                                  color: p.ink)),
-                          Text('Version $kVersion',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontFamily: 'sans-serif',
-                                  fontSize: 12.5,
-                                  color: p.muted)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  'Catch your thoughts, revisit anytime. A quiet notebook that keeps everything on your device.',
-                  style: TextStyle(
-                      fontFamily: 'sans-serif',
-                      fontSize: 14,
-                      height: 1.4,
-                      color: p.muted),
-                ),
-              ],
-            ),
-          ),
-          _hairline(),
           _settingRow(
-            title: 'Package',
-            subtitle: 'com.thoughts.app',
-          ),
-          _hairline(),
-          _settingRow(
-            title: 'Your data',
-            subtitle:
-                'Stored only on this device. No account, no cloud, no analytics.',
-          ),
-        ]),
-        const SizedBox(height: 14),
-        _card([
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 4),
-            child: Text('DEVELOPER',
-                style: TextStyle(
-                    fontFamily: 'sans-serif',
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.1,
-                    color: p.faint)),
-          ),
-          _settingRow(
-            title: 'Aby Bijo',
-            subtitle: 'Designed and built Thoughts',
-          ),
-          _hairline(),
-          _settingRow(
-            title: 'GitHub',
-            subtitle: 'github.com/abybijo',
-            onTap: () => _openLink('https://github.com/abybijo'),
-          ),
-          _hairline(),
-          _settingRow(
-            title: 'LinkedIn',
-            subtitle: 'Aby Bijo',
-            onTap: () => _openLink(
-                'https://www.linkedin.com/in/aby-bijo-102359282'),
-          ),
-          _hairline(),
-          _settingRow(
-            title: 'Buy me a coffee',
-            subtitle: 'If Thoughts is useful to you',
-            onTap: () =>
-                _openLink('https://www.buymeacoffee.com/AbyBijo'),
+            title: 'About Thoughts',
+            subtitle: 'Version $kVersion  ·  Application and developer',
+            onTap: () => pushThoughtsPage(
+                context, _AboutPage(state: state, palette: p)),
           ),
         ]),
       ],
     );
-  }
-
-  // ---------------------------------------------------------- greeting
-
-  Widget _greetingCard() {
-    final s = state.settings;
-    final preview = resolveGreeting(s.greetingPeriods, s.name);
-    return _card([
-      Padding(
-        padding: const EdgeInsets.fromLTRB(18, 15, 18, 17),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Preview',
-                style: TextStyle(
-                    fontFamily: 'sans-serif',
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: p.faint)),
-            const SizedBox(height: 8),
-            AnimatedContainer(
-              duration: Feel.d(Motion.small),
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: p.field,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                preview,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontFamily: 'serif',
-                    fontSize: s.greetingSize.toDouble(),
-                    fontWeight: FontWeight.w600,
-                    color: p.ink),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: Text('Greeting size',
-                      style: TextStyle(
-                          fontFamily: 'sans-serif',
-                          fontSize: 15.5,
-                          color: p.ink)),
-                ),
-                Text('${s.greetingSize} px',
-                    style: TextStyle(
-                        fontFamily: 'sans-serif',
-                        fontSize: 14,
-                        color: p.muted)),
-              ],
-            ),
-            SliderTheme(
-              data: SliderThemeData(
-                activeTrackColor: p.accent,
-                inactiveTrackColor: p.line,
-                thumbColor: p.accent,
-                overlayColor: p.accent.withValues(alpha: 0.12),
-                trackHeight: 4,
-              ),
-              child: Slider(
-                value: s.greetingSize.toDouble(),
-                min: 20,
-                max: 40,
-                divisions: 20,
-                onChanged: (v) {
-                  final next = v.round();
-                  if (next == s.greetingSize) return;
-                  s.greetingSize = next;
-                  Feel.select();
-                  state.refresh(); // live preview, save on release
-                },
-                onChangeEnd: (_) => state.saveSettings(),
-              ),
-            ),
-            Text(
-              'Tap a period to change its hours or words. Use {name} where your name should appear. The first period covering the current time wins; hours no period covers use the standard greeting.',
-              style: TextStyle(
-                  fontFamily: 'sans-serif',
-                  fontSize: 13,
-                  height: 1.35,
-                  color: p.muted),
-            ),
-          ],
-        ),
-      ),
-      for (var i = 0; i < s.greetingPeriods.length; i++) ...[
-        _hairline(),
-        _settingRow(
-          title: s.greetingPeriods[i].label,
-          subtitle:
-              '${hourLabel(s.greetingPeriods[i].startHour)} – ${hourLabel(s.greetingPeriods[i].endHour)}  ·  ${s.greetingPeriods[i].text}',
-          onTap: () => _editGreetingPeriod(i),
-        ),
-      ],
-      _hairline(),
-      if (s.greetingPeriods.length < 12)
-        _settingRow(
-          title: 'Add period',
-          subtitle: 'A greeting for your own hours',
-          onTap: () async {
-            s.greetingPeriods.add(GreetingPeriod(
-                label: 'Custom',
-                startHour: 18,
-                endHour: 21,
-                text: 'Good evening, {name}'));
-            state.saveSettings();
-            await _editGreetingPeriod(s.greetingPeriods.length - 1);
-          },
-        ),
-      _hairline(),
-      _settingRow(
-        title: 'Reset greetings',
-        subtitle: 'Back to the standard times and words',
-        onTap: () {
-          s.greetingPeriods = defaultGreetingPeriods();
-          s.greetingSize = 30;
-          state.saveSettings();
-          showThoughtsToast(context,
-              palette: p, message: 'Greetings reset');
-        },
-      ),
-    ]);
-  }
-
-  Future<void> _editGreetingPeriod(int index) async {
-    final s = state.settings;
-    if (index < 0 || index >= s.greetingPeriods.length) return;
-    final draft = s.greetingPeriods[index].copy();
-    final labelController = TextEditingController(text: draft.label);
-    final textController = TextEditingController(text: draft.text);
-    final result = await showThoughtsSheet<String>(
-      context,
-      palette: p,
-      builder: (context, scroll) => StatefulBuilder(
-        builder: (context, setSheetState) {
-          Widget hourRow(String label, int value, ValueChanged<int> onChanged,
-              {required int max}) {
-            Widget step(IconData icon, int delta) => Pressable(
-                  scale: 0.92,
-                  semanticsLabel: delta < 0 ? 'Earlier' : 'Later',
-                  onTap: () =>
-                      setSheetState(() => onChanged((value + delta) % (max + 1))),
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: p.field,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(icon, size: 20, color: p.accent),
-                  ),
-                );
-            return Row(
-              children: [
-                Expanded(
-                  child: Text(label,
-                      style: TextStyle(
-                          fontFamily: 'sans-serif',
-                          fontSize: 15.5,
-                          color: p.ink)),
-                ),
-                step(Icons.remove_rounded, -1),
-                SizedBox(
-                  width: 76,
-                  child: Text(hourLabel(value),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontFamily: 'sans-serif',
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w600,
-                          color: p.ink)),
-                ),
-                step(Icons.add_rounded, 1),
-              ],
-            );
-          }
-
-          return ListView(
-            controller: scroll,
-            shrinkWrap: true,
-            keyboardDismissBehavior:
-                ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
-            children: [
-              Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Greeting period',
-                    style: TextStyle(
-                        fontFamily: 'serif',
-                        fontSize: 22,
-                        fontWeight: FontWeight.w600,
-                        color: p.ink)),
-                const SizedBox(height: 18),
-                TextField(
-                  controller: labelController,
-                  textCapitalization: TextCapitalization.words,
-                  style: TextStyle(
-                      fontFamily: 'sans-serif', fontSize: 16, color: p.ink),
-                  decoration: _fieldDecoration(p, 'Label (e.g. Morning)'),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: textController,
-                  autofocus: true,
-                  textCapitalization: TextCapitalization.sentences,
-                  style: TextStyle(
-                      fontFamily: 'sans-serif', fontSize: 16, color: p.ink),
-                  decoration:
-                      _fieldDecoration(p, 'Greeting, e.g. Good morning, {name}'),
-                  onChanged: (_) => setSheetState(() {}),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '{name} is replaced with your name. Preview: ${renderGreetingText(textController.text, s.name)}',
-                  style: TextStyle(
-                      fontFamily: 'sans-serif',
-                      fontSize: 13,
-                      height: 1.35,
-                      color: p.muted),
-                ),
-                const SizedBox(height: 18),
-                hourRow('Starts', draft.startHour,
-                    (v) => draft.startHour = v,
-                    max: 23),
-                const SizedBox(height: 12),
-                hourRow('Ends', draft.endHour, (v) => draft.endHour = v,
-                    max: 24),
-                const SizedBox(height: 8),
-                Text(
-                  draft.startHour == draft.endHour
-                      ? 'Same start and end: this greeting covers the whole day.'
-                      : draft.startHour > draft.endHour
-                          ? 'Ends after midnight: this period wraps into the next day.'
-                          : 'Covers ${hourLabel(draft.startHour)} to ${hourLabel(draft.endHour)}.',
-                  style: TextStyle(
-                      fontFamily: 'sans-serif',
-                      fontSize: 13,
-                      height: 1.35,
-                      color: p.muted),
-                ),
-                const SizedBox(height: 22),
-                _PrimaryButton(
-                  palette: p,
-                  label: 'Save',
-                  onTap: () => Navigator.of(context).pop('save'),
-                ),
-                if (s.greetingPeriods.length > 1) ...[
-                  const SizedBox(height: 10),
-                  Pressable(
-                    scale: 0.98,
-                    onTap: () => Navigator.of(context).pop('delete'),
-                    child: Container(
-                      height: 52,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: p.field,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Text('Delete period',
-                          style: TextStyle(
-                              fontFamily: 'sans-serif',
-                              fontSize: 16,
-                              fontWeight: FontWeight.w500,
-                              color: p.danger)),
-                    ),
-                  ),
-                ],
-              ],
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    if (result == 'delete') {
-      labelController.dispose();
-      textController.dispose();
-      s.greetingPeriods.removeAt(index);
-      state.saveSettings();
-      return;
-    }
-    if (result != 'save') {
-      labelController.dispose();
-      textController.dispose();
-      return;
-    }
-    draft.label = labelController.text.trim().isEmpty
-        ? 'Period'
-        : labelController.text.trim();
-    draft.text = textController.text.trim().isEmpty
-        ? 'Hello, {name}'
-        : textController.text.trim();
-    labelController.dispose();
-    textController.dispose();
-    s.greetingPeriods[index] = draft;
-    state.saveSettings();
   }
 
   // ------------------------------------------------------ custom font
@@ -3257,15 +2853,6 @@ class _HomePageState extends State<HomePage> {
         palette: p,
         message: error ??
             '${state.settings.customFontName} is now your typeface');
-  }
-
-  Future<void> _openLink(String url) async {
-    state.suppressNextLock = true;
-    final ok = await PlatformBridge.instance.openUrl(url);
-    if (!ok && mounted) {
-      showThoughtsToast(context,
-          palette: p, message: 'No app can open this link');
-    }
   }
 
   Future<bool> _setPin({bool requireCurrent = false}) async {
@@ -3520,6 +3107,993 @@ class _HomePageState extends State<HomePage> {
     );
   }
 }
+
+// ------------------------------------------------- shared settings UI
+// Top-level so the Settings tab and the pushed Greeting / About
+// pages share one look (2.6 declutter: greeting and About moved
+// off the Settings tab onto their own pages).
+
+Widget thoughtsSection(Palette p, String title) {
+  return Padding(
+    padding: const EdgeInsets.fromLTRB(4, 26, 4, 10),
+    child: Text(title.toUpperCase(),
+        style: TextStyle(
+            fontFamily: 'sans-serif',
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.1,
+            color: p.faint)),
+  );
+}
+
+Widget thoughtsCard(Palette p, List<Widget> children) {
+  return Container(
+    decoration: BoxDecoration(
+      color: p.surface,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: p.line.withValues(alpha: 0.65)),
+    ),
+    child: Column(children: children),
+  );
+}
+
+Widget thoughtsHairline(Palette p) => Padding(
+      padding: const EdgeInsets.only(left: 18),
+      child: Container(height: 1, color: p.line.withValues(alpha: 0.7)),
+    );
+
+Widget thoughtsSettingRow(
+  Palette p, {
+  required String title,
+  String? subtitle,
+  Widget? trailing,
+  VoidCallback? onTap,
+  bool destructive = false,
+}) {
+  final content = Padding(
+    padding: const EdgeInsets.fromLTRB(18, 15, 14, 15),
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title,
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 15.5,
+                      color: destructive ? p.danger : p.ink)),
+              if (subtitle != null) ...[
+                const SizedBox(height: 3),
+                Text(subtitle,
+                    style: TextStyle(
+                        fontFamily: 'sans-serif',
+                        fontSize: 13,
+                        height: 1.35,
+                        color: p.muted)),
+              ],
+            ],
+          ),
+        ),
+        if (trailing != null) trailing,
+        if (onTap != null)
+          Icon(Icons.chevron_right_rounded, size: 20, color: p.faint),
+      ],
+    ),
+  );
+  if (onTap == null) return content;
+  return Pressable(scale: 0.99, onTap: onTap, child: content);
+}
+
+Widget thoughtsToggleRow(Palette p, String title, String? subtitle,
+    bool value, ValueChanged<bool> onChanged) {
+  return thoughtsSettingRow(
+    p,
+    title: title,
+    subtitle: subtitle,
+    trailing: ThoughtsSwitch(palette: p, value: value, onChanged: onChanged),
+  );
+}
+
+/// Pushed-page header: back chevron + serif title, matching the
+/// Recently deleted page. No tab bar on pushed pages.
+Widget thoughtsPageHeader(BuildContext context, Palette p, String title,
+    {String? subtitle}) {
+  return Padding(
+    padding: const EdgeInsets.fromLTRB(12, 14, 20, 8),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Pressable(
+          semanticsLabel: 'Back',
+          onTap: () => Navigator.of(context).pop(),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Icon(Icons.arrow_back_rounded, size: 24, color: p.ink),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontFamily: 'serif',
+                      fontSize: 26,
+                      fontWeight: FontWeight.w600,
+                      color: p.ink)),
+              if (subtitle != null) ...[
+                const SizedBox(height: 2),
+                Text(subtitle,
+                    style: TextStyle(
+                        fontFamily: 'sans-serif',
+                        fontSize: 13,
+                        color: p.muted)),
+              ],
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> pushThoughtsPage(BuildContext context, Widget page) {
+  return Navigator.of(context).push(
+    PageRouteBuilder<void>(
+      transitionDuration: Feel.d(Motion.entrance),
+      reverseTransitionDuration: Feel.d(Motion.small),
+      pageBuilder: (context, animation, secondary) => page,
+      transitionsBuilder: (context, animation, secondary, child) {
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween<Offset>(
+                    begin: const Offset(0.04, 0), end: Offset.zero)
+                .animate(
+                    CurvedAnimation(parent: animation, curve: kIosCurve)),
+            child: child,
+          ),
+        );
+      },
+    ),
+  );
+}
+
+Future<void> openThoughtsLink(
+    BuildContext context, AppState state, Palette p, String url) async {
+  state.suppressNextLock = true;
+  final ok = await PlatformBridge.instance.openUrl(url);
+  if (!ok && context.mounted) {
+    showThoughtsToast(context,
+        palette: p, message: 'No app can open this link');
+  }
+}
+
+/// Greeting text as the home header renders it right now
+/// (honouring the show-name toggle).
+String currentGreeting(AppState state) {
+  final s = state.settings;
+  return resolveGreeting(
+      s.greetingPeriods, s.greetingShowName ? s.name : '');
+}
+
+FontWeight greetingFontWeight(int weight) => switch (weight) {
+      0 => FontWeight.w400,
+      2 => FontWeight.w700,
+      _ => FontWeight.w600,
+    };
+
+/// Edit one greeting period in a sheet. Shared by the Greeting
+/// page; behaviour unchanged from 2.5.
+Future<void> editGreetingPeriod(
+    BuildContext context, AppState state, Palette p, int index) async {
+  final s = state.settings;
+  if (index < 0 || index >= s.greetingPeriods.length) return;
+  final draft = s.greetingPeriods[index].copy();
+  final labelController = TextEditingController(text: draft.label);
+  final textController = TextEditingController(text: draft.text);
+  final result = await showThoughtsSheet<String>(
+    context,
+    palette: p,
+    builder: (context, scroll) => StatefulBuilder(
+      builder: (context, setSheetState) {
+        Widget hourRow(String label, int value,
+            ValueChanged<int> onChanged,
+            {required int max}) {
+          Widget step(IconData icon, int delta) => Pressable(
+                scale: 0.92,
+                semanticsLabel: delta < 0 ? 'Earlier' : 'Later',
+                onTap: () => setSheetState(
+                    () => onChanged((value + delta) % (max + 1))),
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: p.field,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, size: 20, color: p.accent),
+                ),
+              );
+          return Row(
+            children: [
+              Expanded(
+                child: Text(label,
+                    style: TextStyle(
+                        fontFamily: 'sans-serif',
+                        fontSize: 15.5,
+                        color: p.ink)),
+              ),
+              step(Icons.remove_rounded, -1),
+              SizedBox(
+                width: 76,
+                child: Text(hourLabel(value),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontFamily: 'sans-serif',
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                        color: p.ink)),
+              ),
+              step(Icons.add_rounded, 1),
+            ],
+          );
+        }
+
+        return ListView(
+          controller: scroll,
+          shrinkWrap: true,
+          keyboardDismissBehavior:
+              ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
+          children: [
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Greeting period',
+                    style: TextStyle(
+                        fontFamily: 'serif',
+                        fontSize: 22,
+                        fontWeight: FontWeight.w600,
+                        color: p.ink)),
+                const SizedBox(height: 18),
+                TextField(
+                  controller: labelController,
+                  textCapitalization: TextCapitalization.words,
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 16,
+                      color: p.ink),
+                  decoration:
+                      _fieldDecoration(p, 'Label (e.g. Morning)'),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: textController,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.sentences,
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 16,
+                      color: p.ink),
+                  decoration: _fieldDecoration(
+                      p, 'Greeting, e.g. Good morning, {name}'),
+                  onChanged: (_) => setSheetState(() {}),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '{name} is replaced with your name. Preview: ${renderGreetingText(textController.text, s.greetingShowName ? s.name : '')}',
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 13,
+                      height: 1.35,
+                      color: p.muted),
+                ),
+                const SizedBox(height: 18),
+                hourRow('Starts', draft.startHour,
+                    (v) => draft.startHour = v,
+                    max: 23),
+                const SizedBox(height: 12),
+                hourRow('Ends', draft.endHour, (v) => draft.endHour = v,
+                    max: 24),
+                const SizedBox(height: 8),
+                Text(
+                  draft.startHour == draft.endHour
+                      ? 'Same start and end: this greeting covers the whole day.'
+                      : draft.startHour > draft.endHour
+                          ? 'Ends after midnight: this period wraps into the next day.'
+                          : 'Covers ${hourLabel(draft.startHour)} to ${hourLabel(draft.endHour)}.',
+                  style: TextStyle(
+                      fontFamily: 'sans-serif',
+                      fontSize: 13,
+                      height: 1.35,
+                      color: p.muted),
+                ),
+                const SizedBox(height: 22),
+                _PrimaryButton(
+                  palette: p,
+                  label: 'Save',
+                  onTap: () => Navigator.of(context).pop('save'),
+                ),
+                if (s.greetingPeriods.length > 1) ...[
+                  const SizedBox(height: 10),
+                  Pressable(
+                    scale: 0.98,
+                    onTap: () => Navigator.of(context).pop('delete'),
+                    child: Container(
+                      height: 52,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: p.field,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Text('Delete period',
+                          style: TextStyle(
+                              fontFamily: 'sans-serif',
+                              fontSize: 16,
+                              fontWeight: FontWeight.w500,
+                              color: p.danger)),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  if (result == 'delete') {
+    labelController.dispose();
+    textController.dispose();
+    s.greetingPeriods.removeAt(index);
+    state.saveSettings();
+    return;
+  }
+  if (result != 'save') {
+    labelController.dispose();
+    textController.dispose();
+    return;
+  }
+  draft.label = labelController.text.trim().isEmpty
+      ? 'Period'
+      : labelController.text.trim();
+  draft.text = textController.text.trim().isEmpty
+      ? 'Hello, {name}'
+      : textController.text.trim();
+  labelController.dispose();
+  textController.dispose();
+  s.greetingPeriods[index] = draft;
+  state.saveSettings();
+}
+
+
+// ------------------------------------------------------- greeting page
+
+/// Dedicated greeting customization page (2.6). Settings shows a
+/// single row; everything lives here: live preview exactly as the
+/// home header renders it, size, alignment, typeface, weight,
+/// date/name toggles, and the time periods.
+class _GreetingPage extends StatelessWidget {
+  const _GreetingPage({required this.state, required this.palette});
+  final AppState state;
+  final Palette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return Scaffold(
+      backgroundColor: p.bg,
+      body: SafeArea(
+        child: AnimatedBuilder(
+          animation: state,
+          builder: (context, _) {
+            final s = state.settings;
+            final textAlign = switch (s.greetingAlign) {
+              1 => TextAlign.center,
+              2 => TextAlign.end,
+              _ => TextAlign.start,
+            };
+            Widget labelled(String label, Widget child) => Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 15, 18, 17),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(label,
+                          style: TextStyle(
+                              fontFamily: 'sans-serif',
+                              fontSize: 15.5,
+                              color: p.ink)),
+                      const SizedBox(height: 12),
+                      child,
+                    ],
+                  ),
+                );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                thoughtsPageHeader(context, p, 'Greeting',
+                    subtitle: 'How Thoughts says hello, and when'),
+                Expanded(
+                  child: ListView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 44),
+                    children: [
+                      thoughtsSection(p, 'Preview'),
+                      thoughtsCard(p, [
+                        Padding(
+                          padding:
+                              const EdgeInsets.fromLTRB(18, 16, 18, 18),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (s.greetingShowDate) ...[
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: Text(Fmt.headerDate(),
+                                      textAlign: textAlign,
+                                      style: TextStyle(
+                                          fontFamily: 'sans-serif',
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w500,
+                                          letterSpacing: 0.3,
+                                          color: p.muted)),
+                                ),
+                                const SizedBox(height: 5),
+                              ],
+                              SizedBox(
+                                width: double.infinity,
+                                child: Text(
+                                  currentGreeting(state),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: textAlign,
+                                  style: TextStyle(
+                                      fontFamily: fontFamilyFor(
+                                          s.greetingFont,
+                                          customFamily:
+                                              state.customFontLoaded
+                                                  ? s.customFontFamily
+                                                  : ''),
+                                      fontSize:
+                                          s.greetingSize.toDouble(),
+                                      fontWeight: greetingFontWeight(
+                                          s.greetingWeight),
+                                      color: p.ink),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ]),
+                      thoughtsSection(p, 'Appearance'),
+                      thoughtsCard(p, [
+                        Padding(
+                          padding:
+                              const EdgeInsets.fromLTRB(18, 15, 18, 6),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text('Greeting size',
+                                        style: TextStyle(
+                                            fontFamily: 'sans-serif',
+                                            fontSize: 15.5,
+                                            color: p.ink)),
+                                  ),
+                                  Text('${s.greetingSize} px',
+                                      style: TextStyle(
+                                          fontFamily: 'sans-serif',
+                                          fontSize: 14,
+                                          color: p.muted)),
+                                ],
+                              ),
+                              SliderTheme(
+                                data: SliderThemeData(
+                                  activeTrackColor: p.accent,
+                                  inactiveTrackColor: p.line,
+                                  thumbColor: p.accent,
+                                  overlayColor: p.accent
+                                      .withValues(alpha: 0.12),
+                                  trackHeight: 4,
+                                ),
+                                child: Slider(
+                                  value: s.greetingSize.toDouble(),
+                                  min: 20,
+                                  max: 40,
+                                  divisions: 20,
+                                  onChanged: (v) {
+                                    final next = v.round();
+                                    if (next == s.greetingSize) return;
+                                    s.greetingSize = next;
+                                    Feel.select();
+                                    state.refresh();
+                                  },
+                                  onChangeEnd: (_) =>
+                                      state.saveSettings(),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        thoughtsHairline(p),
+                        labelled(
+                          'Alignment',
+                          Segmented(
+                            palette: p,
+                            options: const ['Left', 'Centre', 'Right'],
+                            selected: s.greetingAlign,
+                            onChanged: (i) {
+                              s.greetingAlign = i;
+                              state.saveSettings();
+                            },
+                          ),
+                        ),
+                        thoughtsHairline(p),
+                        labelled(
+                          'Typeface',
+                          Segmented(
+                            palette: p,
+                            options: state.customFontLoaded
+                                ? const [
+                                    'Serif',
+                                    'Sans',
+                                    'Mono',
+                                    'Custom'
+                                  ]
+                                : const ['Serif', 'Sans', 'Mono'],
+                            selected: s.greetingFont.clamp(
+                                0, state.customFontLoaded ? 3 : 2),
+                            onChanged: (i) {
+                              s.greetingFont = i;
+                              state.saveSettings();
+                            },
+                          ),
+                        ),
+                        thoughtsHairline(p),
+                        labelled(
+                          'Weight',
+                          Segmented(
+                            palette: p,
+                            options: const [
+                              'Regular',
+                              'Semibold',
+                              'Bold'
+                            ],
+                            selected: s.greetingWeight,
+                            onChanged: (i) {
+                              s.greetingWeight = i;
+                              state.saveSettings();
+                            },
+                          ),
+                        ),
+                        thoughtsHairline(p),
+                        thoughtsToggleRow(
+                            p,
+                            'Show date',
+                            'The day and date above the greeting',
+                            s.greetingShowDate, (v) {
+                          s.greetingShowDate = v;
+                          state.saveSettings();
+                        }),
+                        thoughtsHairline(p),
+                        thoughtsToggleRow(
+                            p,
+                            'Show my name',
+                            'Turn off to hide {name} in every greeting',
+                            s.greetingShowName, (v) {
+                          s.greetingShowName = v;
+                          state.saveSettings();
+                        }),
+                      ]),
+                      thoughtsSection(p, 'Time periods'),
+                      thoughtsCard(p, [
+                        Padding(
+                          padding:
+                              const EdgeInsets.fromLTRB(18, 15, 18, 6),
+                          child: Text(
+                            'Tap a period to change its hours or words. Use {name} where your name should appear. The first period covering the current time wins; hours no period covers use the standard greeting.',
+                            style: TextStyle(
+                                fontFamily: 'sans-serif',
+                                fontSize: 13,
+                                height: 1.35,
+                                color: p.muted),
+                          ),
+                        ),
+                        for (var i = 0;
+                            i < s.greetingPeriods.length;
+                            i++) ...[
+                          thoughtsHairline(p),
+                          thoughtsSettingRow(
+                            p,
+                            title: s.greetingPeriods[i].label,
+                            subtitle:
+                                '${hourLabel(s.greetingPeriods[i].startHour)} – ${hourLabel(s.greetingPeriods[i].endHour)}  ·  ${s.greetingPeriods[i].text}',
+                            onTap: () =>
+                                editGreetingPeriod(context, state, p, i),
+                          ),
+                        ],
+                        thoughtsHairline(p),
+                        if (s.greetingPeriods.length < 12)
+                          thoughtsSettingRow(
+                            p,
+                            title: 'Add period',
+                            subtitle: 'A greeting for your own hours',
+                            onTap: () async {
+                              s.greetingPeriods.add(GreetingPeriod(
+                                  label: 'Custom',
+                                  startHour: 18,
+                                  endHour: 21,
+                                  text: 'Good evening, {name}'));
+                              state.saveSettings();
+                              await editGreetingPeriod(context, state, p,
+                                  s.greetingPeriods.length - 1);
+                            },
+                          ),
+                        thoughtsHairline(p),
+                        thoughtsSettingRow(
+                          p,
+                          title: 'Reset greetings',
+                          subtitle:
+                              'Standard times, words and appearance',
+                          onTap: () {
+                            s.greetingPeriods = defaultGreetingPeriods();
+                            s.greetingSize = 30;
+                            s.greetingAlign = 0;
+                            s.greetingShowDate = true;
+                            s.greetingShowName = true;
+                            s.greetingFont = 0;
+                            s.greetingWeight = 1;
+                            state.saveSettings();
+                            showThoughtsToast(context,
+                                palette: p, message: 'Greetings reset');
+                          },
+                        ),
+                      ]),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------- about page
+
+/// Dedicated About page (2.6): Application and Developer tiles,
+/// plus three quiet Easter eggs (Folio-style):
+/// 1. Tap the logo or version 7 times -- a hidden card appears
+///    with a dot celebration; taps 4-6 tease with a countdown
+///    toast. Tapping 7 more hides it again.
+/// 2. Long-press the logo -- it does a full spring spin and the
+///    mint dot "listens" (toast).
+/// 3. Long-press the Package row -- reveals the build codename
+///    line under the tiles.
+/// All respect reduce motion (no spin/celebration animation) and
+/// the haptics toggle. No blue anywhere.
+class _AboutPage extends StatefulWidget {
+  const _AboutPage({required this.state, required this.palette});
+  final AppState state;
+  final Palette palette;
+
+  @override
+  State<_AboutPage> createState() => _AboutPageState();
+}
+
+class _AboutPageState extends State<_AboutPage> {
+  AppState get state => widget.state;
+  Palette get p => widget.palette;
+
+  int _taps = 0;
+  bool _revealed = false;
+  bool _codename = false;
+  double _logoTurns = 0;
+
+  void _eggTap() {
+    setState(() => _taps++);
+    if (_taps >= 7) {
+      setState(() {
+        _taps = 0;
+        _revealed = !_revealed;
+      });
+      if (_revealed) Feel.success();
+      return;
+    }
+    if (_taps >= 4) {
+      showThoughtsToast(context,
+          palette: p,
+          message: '${7 - _taps} more ${7 - _taps == 1 ? 'tap' : 'taps'}…');
+    }
+  }
+
+  Widget _tileHeading(String title) => Padding(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 4),
+        child: Text(title,
+            style: TextStyle(
+                fontFamily: 'sans-serif',
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.1,
+                color: p.faint)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: p.bg,
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            thoughtsPageHeader(context, p, 'About',
+                subtitle: 'Thoughts $kVersion'),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 44),
+                children: [
+                  thoughtsCard(p, [
+                    _tileHeading('APPLICATION'),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 10, 18, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Pressable(
+                                semanticsLabel: 'Thoughts logo',
+                                onTap: _eggTap,
+                                onLongPress: () {
+                                  setState(() => _logoTurns += 1);
+                                  showThoughtsToast(context,
+                                      palette: p,
+                                      message:
+                                          'The mint dot is listening.');
+                                },
+                                child: AnimatedRotation(
+                                  turns: Feel.reduceMotion
+                                      ? 0
+                                      : _logoTurns,
+                                  duration: Feel.d(720),
+                                  curve: kSpringCurve,
+                                  child: const ThoughtsLogo(size: 54),
+                                ),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Thoughts',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                            fontFamily: 'serif',
+                                            fontSize: 27,
+                                            fontWeight: FontWeight.w600,
+                                            color: p.ink)),
+                                    Pressable(
+                                      semanticsLabel: 'Version $kVersion',
+                                      onTap: _eggTap,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                            top: 2, bottom: 4),
+                                        child: Text('Version $kVersion',
+                                            maxLines: 1,
+                                            overflow:
+                                                TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                                fontFamily: 'sans-serif',
+                                                fontSize: 13,
+                                                color: p.muted)),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            'Catch your thoughts, revisit anytime. A quiet notebook that keeps everything on your device.',
+                            style: TextStyle(
+                                fontFamily: 'sans-serif',
+                                fontSize: 14,
+                                height: 1.4,
+                                color: p.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    thoughtsHairline(p),
+                    // Long-press reveals the codename (egg 3); a
+                    // plain tap copies the package name.
+                    Pressable(
+                      scale: 0.99,
+                      semanticsLabel: 'Package com.thoughts.app',
+                      onTap: () async {
+                        await Clipboard.setData(
+                            const ClipboardData(text: 'com.thoughts.app'));
+                        if (context.mounted) {
+                          showThoughtsToast(context,
+                              palette: p, message: 'Package copied');
+                        }
+                      },
+                      onLongPress: () {
+                        setState(() => _codename = !_codename);
+                        Feel.success();
+                      },
+                      child: Padding(
+                        padding:
+                            const EdgeInsets.fromLTRB(18, 15, 14, 15),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment:
+                                    CrossAxisAlignment.start,
+                                children: [
+                                  Text('Package',
+                                      style: TextStyle(
+                                          fontFamily: 'sans-serif',
+                                          fontSize: 15.5,
+                                          color: p.ink)),
+                                  const SizedBox(height: 3),
+                                  Text('com.thoughts.app',
+                                      style: TextStyle(
+                                          fontFamily: 'sans-serif',
+                                          fontSize: 13,
+                                          color: p.muted)),
+                                ],
+                              ),
+                            ),
+                            Icon(Icons.copy_outlined,
+                                size: 18, color: p.faint),
+                          ],
+                        ),
+                      ),
+                    ),
+                    thoughtsHairline(p),
+                    thoughtsSettingRow(
+                      p,
+                      title: 'Your data',
+                      subtitle:
+                          'Stored only on this device. No account, no cloud, no analytics.',
+                    ),
+                  ]),
+                  AnimatedSize(
+                    duration: Feel.d(Motion.medium),
+                    curve: kIosCurve,
+                    alignment: Alignment.topCenter,
+                    child: !_revealed
+                        ? const SizedBox(width: double.infinity)
+                        : Padding(
+                            padding: const EdgeInsets.only(top: 14),
+                            child: thoughtsCard(p, [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                    18, 16, 18, 18),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        for (var i = 0; i < 12; i++)
+                                          Entrance(
+                                            index: i,
+                                            child: Container(
+                                              width: 7,
+                                              height: 7,
+                                              margin: const EdgeInsets.only(
+                                                  right: 6),
+                                              decoration: BoxDecoration(
+                                                color: i.isEven
+                                                    ? p.accent
+                                                    : p.faint,
+                                                shape: BoxShape.circle,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 14),
+                                    Text('You found the quiet corner.',
+                                        style: TextStyle(
+                                            fontFamily: 'serif',
+                                            fontSize: 19,
+                                            fontWeight: FontWeight.w600,
+                                            color: p.ink)),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Thoughts was made slowly, on purpose — one thought at a time. Thank you for writing in it.',
+                                      style: TextStyle(
+                                          fontFamily: 'sans-serif',
+                                          fontSize: 14,
+                                          height: 1.4,
+                                          color: p.muted),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ]),
+                          ),
+                  ),
+                  const SizedBox(height: 14),
+                  thoughtsCard(p, [
+                    _tileHeading('DEVELOPER'),
+                    thoughtsSettingRow(
+                      p,
+                      title: 'Aby Bijo',
+                      subtitle: 'Designed and built Thoughts',
+                    ),
+                    thoughtsHairline(p),
+                    thoughtsSettingRow(
+                      p,
+                      title: 'GitHub',
+                      subtitle: 'github.com/abybijo',
+                      onTap: () => openThoughtsLink(
+                          context, state, p, 'https://github.com/abybijo'),
+                    ),
+                    thoughtsHairline(p),
+                    thoughtsSettingRow(
+                      p,
+                      title: 'LinkedIn',
+                      subtitle: 'Aby Bijo',
+                      onTap: () => openThoughtsLink(context, state, p,
+                          'https://www.linkedin.com/in/aby-bijo-102359282'),
+                    ),
+                    thoughtsHairline(p),
+                    thoughtsSettingRow(
+                      p,
+                      title: 'Buy me a coffee',
+                      subtitle: 'If Thoughts is useful to you',
+                      onTap: () => openThoughtsLink(context, state, p,
+                          'https://www.buymeacoffee.com/AbyBijo'),
+                    ),
+                  ]),
+                  AnimatedSize(
+                    duration: Feel.d(Motion.medium),
+                    curve: kIosCurve,
+                    child: !_codename
+                        ? const SizedBox(width: double.infinity)
+                        : Padding(
+                            padding: const EdgeInsets.only(top: 18),
+                            child: Center(
+                              child: Text(
+                                'Build 4 · Codename: Warm Paper',
+                                style: TextStyle(
+                                    fontFamily: 'sans-serif',
+                                    fontSize: 12.5,
+                                    fontStyle: FontStyle.italic,
+                                    color: p.faint),
+                              ),
+                            ),
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 
 // ---------------------------------------------------- recently deleted
 
@@ -3777,7 +4351,9 @@ class _TrashPageState extends State<_TrashPage> {
                                       color: p.ink),
                                 ),
                                 const SizedBox(height: 10),
-                                Pressable(
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: Pressable(
                                   semanticsLabel: 'Restore thought',
                                   onTap: () {
                                     state.store.restore(n.id);
@@ -3811,6 +4387,7 @@ class _TrashPageState extends State<_TrashPage> {
                                                 color: p.accent)),
                                       ],
                                     ),
+                                  ),
                                   ),
                                 ),
                               ],

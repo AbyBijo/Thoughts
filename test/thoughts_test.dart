@@ -290,6 +290,49 @@ void main() {
     });
   });
 
+  group('greeting presentation (2.6)', () {
+    test('defaults reproduce the pre-2.6 header exactly', () {
+      final s = Settings();
+      expect(s.greetingAlign, 0); // left
+      expect(s.greetingShowDate, isTrue);
+      expect(s.greetingShowName, isTrue);
+      expect(s.greetingFont, 0); // serif
+      expect(s.greetingWeight, 1); // semibold
+      // Settings written before 2.6 have none of these keys.
+      final old = Settings.fromJson(<String, Object?>{'name': 'Aby'});
+      expect(old.greetingAlign, 0);
+      expect(old.greetingShowDate, isTrue);
+      expect(old.greetingShowName, isTrue);
+      expect(old.greetingFont, 0);
+      expect(old.greetingWeight, 1);
+    });
+
+    test('presentation choices round-trip and clamp', () {
+      final s = Settings(
+        greetingAlign: 2,
+        greetingShowDate: false,
+        greetingShowName: false,
+        greetingFont: 3,
+        greetingWeight: 2,
+      );
+      final restored =
+          Settings.fromJson(jsonDecode(jsonEncode(s.toJson())) as Map);
+      expect(restored.greetingAlign, 2);
+      expect(restored.greetingShowDate, isFalse);
+      expect(restored.greetingShowName, isFalse);
+      expect(restored.greetingFont, 3);
+      expect(restored.greetingWeight, 2);
+      final clamped = Settings.fromJson(<String, Object?>{
+        'greetingAlign': 9,
+        'greetingFont': -1,
+        'greetingWeight': 7,
+      });
+      expect(clamped.greetingAlign, 2);
+      expect(clamped.greetingFont, 0);
+      expect(clamped.greetingWeight, 2);
+    });
+  });
+
   group('greeting periods (2.5)', () {
     test('defaults reproduce the pre-2.5 greeting exactly', () {
       final periods = defaultGreetingPeriods();
