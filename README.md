@@ -153,3 +153,11 @@ with `gradle wrapper --gradle-version 9.5.0` inside `android/`
 ## About
 
 Designed and built by [Aby Bijo](https://github.com/abybijo).
+
+## License
+
+Thoughts is licensed under the [MIT NON-AI License](LICENSE) —
+Copyright (c) 2026 Aby Bijo. You may use, copy, modify and distribute
+the code under MIT terms, with one addition: the code may not be used
+to train or improve AI/ML models, and may not be included in any
+AI-training dataset.
