@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Thoughts — Catch your thoughts. Revisit anytime.</title>
+<meta name="description" content="Thoughts is a private Android notebook that lives entirely on your phone. No account, no cloud, no analytics, no AI. Catch the 2 a.m. idea, the lecture spark, the line from prayer — and revisit it when it matters." />
+<meta property="og:title" content="Thoughts — Catch your thoughts. Revisit anytime." />
+<meta property="og:description" content="A private, on-device notebook for Android. No account, no cloud, no AI reading over your shoulder. Just you, and the thought you almost lost." />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://abybijo.github.io/Thoughts/" />
+<meta property="og:image" content="https://abybijo.github.io/Thoughts/icon.png" />
+<meta name="twitter:card" content="summary" />
+<link rel="icon" type="image/png" href="icon.png" />
+<style>
+  :root{
+    --bg:#F6F1E7; --surface:#FCF9F2; --field:#EFE8D8; --ink:#26302A;
+    --muted:#5C685E; --faint:#8A948A; --line:#E3DCCB; --accent:#35685C;
+    --accent-ink:#FFFFFF; --deep:#1B2A26; --mint:#8DBFB0; --danger:#B04A42;
+    --shadow:0 24px 60px rgba(27,42,38,.16), 0 4px 16px rgba(27,42,38,.08);
+    --radius:20px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#121613; --surface:#1B211D; --field:#232B26; --ink:#E8EBE6;
+      --muted:#A7B3A8; --faint:#7E8B7F; --line:#2A332C; --accent:#93C4B2;
+      --accent-ink:#12211B; --deep:#0E1713; --mint:#93C4B2; --danger:#D98A82;
+      --shadow:0 24px 60px rgba(0,0,0,.5), 0 4px 16px rgba(0,0,0,.35);
+    }
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html{scroll-behavior:smooth;}
+  @media (prefers-reduced-motion: reduce){
+    html{scroll-behavior:auto;}
+    *,*::before,*::after{animation:none !important; transition:none !important;}
+  }
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    line-height:1.65; font-size:17px;
+  }
+  .serif{font-family:Georgia, "Times New Roman", "Noto Serif", serif;}
+  a{color:var(--accent); text-decoration:none;}
+  a:hover{text-decoration:underline;}
+  a:focus-visible, button:focus-visible, summary:focus-visible{
+    outline:none; border-color:var(--faint);
+    box-shadow:0 0 0 2px var(--bg), 0 0 0 4px var(--faint);
+    border-radius:8px;
+  }
+  .wrap{max-width:1080px; margin:0 auto; padding:0 22px;}
+  header.site{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:20px 0; gap:16px; flex-wrap:wrap;
+  }
+  .brand{display:flex; align-items:center; gap:12px; color:var(--ink); font-weight:700; font-size:20px;}
+  .brand:hover{text-decoration:none;}
+  .brand img{width:40px; height:40px; border-radius:10px; display:block;}
+  .brand small{display:block; font-weight:400; font-size:12.5px; color:var(--muted); line-height:1.3;}
+  nav.site{display:flex; gap:22px; font-size:15px;}
+  nav.site a{color:var(--muted);}
+  nav.site a:hover{color:var(--ink); text-decoration:none;}
+
+  .hero{
+    display:grid; grid-template-columns:1.05fr .95fr; gap:48px;
+    align-items:center; padding:44px 0 72px;
+  }
+  @media (max-width:820px){ .hero{grid-template-columns:1fr; padding-top:20px;} }
+  .eyebrow{
+    display:inline-flex; align-items:center; gap:8px; font-size:13px;
+    letter-spacing:.14em; text-transform:uppercase; color:var(--accent);
+    font-weight:700; margin:0 0 18px;
+  }
+  .eyebrow::before{content:""; width:9px; height:9px; border-radius:50%; background:var(--mint);}
+  h1{
+    font-family:Georgia, "Times New Roman", "Noto Serif", serif;
+    font-size:clamp(40px, 6.2vw, 64px); line-height:1.08; margin:0 0 20px;
+    font-weight:600; letter-spacing:-.01em;
+  }
+  h1 .dot{color:var(--mint);}
+  .lede{font-size:20px; color:var(--muted); margin:0 0 14px; max-width:34em;}
+  .lede strong{color:var(--ink);}
+  .promise{margin:0 0 30px; color:var(--muted);}
+  .cta{display:flex; gap:14px; flex-wrap:wrap; margin-bottom:16px;}
+  .btn{
+    display:inline-block; padding:14px 26px; border-radius:999px;
+    font-weight:650; font-size:16px; border:1px solid var(--accent);
+    transition:transform .18s ease, background .18s ease;
+  }
+  .btn:hover{text-decoration:none; transform:translateY(-1px);}
+  .btn.primary{background:var(--accent); color:var(--accent-ink);}
+  .btn.ghost{background:transparent; color:var(--accent);}
+  .cta-note{font-size:14px; color:var(--faint); margin:0;}
+  .facts{display:flex; gap:10px; flex-wrap:wrap; margin-top:26px; padding:0; list-style:none;}
+  .facts li{
+    border:1px solid var(--line); background:var(--surface); color:var(--muted);
+    padding:6px 14px; border-radius:999px; font-size:13.5px;
+  }
+
+  /* Phone mockup — pure HTML/CSS illustration of the app */
+  .phone-scene{display:flex; justify-content:center;}
+  .phone{
+    width:min(340px, 88vw); background:var(--deep); border-radius:44px;
+    padding:12px; box-shadow:var(--shadow); transform:rotate(1.2deg);
+  }
+  .screen{
+    background:var(--bg); border-radius:34px; padding:26px 20px 20px;
+    min-height:560px; display:flex; flex-direction:column; gap:14px;
+    overflow:hidden;
+  }
+  .screen .date{font-size:13px; color:var(--muted); margin:0;}
+  .screen .greeting{
+    font-family:Georgia, "Times New Roman", serif; font-size:29px;
+    line-height:1.2; margin:2px 0 4px; font-weight:600;
+  }
+  .pinned-label{
+    font-size:11.5px; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--accent); font-weight:700; margin:4px 2px 0;
+  }
+  .card{
+    background:var(--surface); border:1px solid var(--line);
+    border-radius:16px; padding:14px 16px 10px;
+  }
+  .card h3{margin:0 0 4px; font-size:16.5px; line-height:1.35;}
+  .card p{margin:0; font-size:14.5px; color:var(--muted); line-height:1.55;}
+  .card .meta{
+    display:flex; align-items:center; gap:10px; margin-top:10px;
+    font-size:12px; color:var(--faint);
+  }
+  .tag{
+    color:var(--accent); background:var(--field); border-radius:999px;
+    padding:2px 9px; font-weight:650;
+  }
+  .card .meta .spacer{flex:1;}
+  .star{color:var(--accent); font-size:16px; line-height:1;}
+  .resurface{
+    border:1px dashed var(--mint); border-radius:16px; padding:12px 16px;
+    font-size:13.5px; color:var(--muted);
+  }
+  .resurface strong{color:var(--accent); display:block; font-size:12px;
+    letter-spacing:.12em; text-transform:uppercase; margin-bottom:3px;}
+  .composer{
+    margin-top:auto; background:var(--surface); border:1px solid var(--line);
+    border-radius:18px; padding:14px 16px; display:flex; align-items:center; gap:12px;
+  }
+  .composer .hint{flex:1; color:var(--faint); font-size:15px;}
+  .send{
+    width:38px; height:38px; border-radius:50%; background:var(--accent);
+    color:var(--accent-ink); display:flex; align-items:center; justify-content:center;
+    font-size:17px; flex:none;
+  }
+  .mock-note{text-align:center; font-size:13px; color:var(--faint); margin:16px 0 0;}
+
+  section{padding:64px 0;}
+  section.alt{background:var(--surface); border-top:1px solid var(--line); border-bottom:1px solid var(--line);}
+  h2{
+    font-family:Georgia, "Times New Roman", "Noto Serif", serif;
+    font-size:clamp(30px, 4.4vw, 42px); line-height:1.15; margin:0 0 14px; font-weight:600;
+  }
+  .section-lede{color:var(--muted); font-size:18px; max-width:42em; margin:0 0 38px;}
+  .grid{display:grid; grid-template-columns:repeat(3, 1fr); gap:18px;}
+  @media (max-width:900px){ .grid{grid-template-columns:repeat(2,1fr);} }
+  @media (max-width:580px){ .grid{grid-template-columns:1fr;} }
+  .tile{
+    background:var(--bg); border:1px solid var(--line); border-radius:var(--radius);
+    padding:24px; transition:transform .2s ease, box-shadow .2s ease;
+  }
+  section.alt .tile{background:var(--bg);}
+  .tile:hover{transform:translateY(-3px); box-shadow:var(--shadow);}
+  .tile .when{
+    font-size:12.5px; letter-spacing:.13em; text-transform:uppercase;
+    color:var(--accent); font-weight:700; margin:0 0 8px;
+  }
+  .tile h3{margin:0 0 8px; font-size:19px; line-height:1.35;}
+  .tile p{margin:0; color:var(--muted); font-size:15.5px;}
+  .tile p strong{color:var(--ink);}
+
+  .verbs{display:grid; grid-template-columns:repeat(2,1fr); gap:18px;}
+  @media (max-width:760px){ .verbs{grid-template-columns:1fr;} }
+  .verb{
+    border:1px solid var(--line); border-radius:var(--radius);
+    padding:28px; background:var(--surface);
+  }
+  .verb h3{
+    font-family:Georgia, "Times New Roman", serif; font-size:26px;
+    margin:0 0 6px; font-weight:600;
+  }
+  .verb h3 .dot{color:var(--mint);}
+  .verb > p{color:var(--muted); margin:0 0 16px;}
+  .verb ul{margin:0; padding-left:20px; color:var(--muted);}
+  .verb li{margin-bottom:7px;}
+  .verb li strong{color:var(--ink);}
+
+  .privacy{
+    background:var(--deep); color:#E8EBE6; border-radius:28px;
+    padding:clamp(30px, 5vw, 56px); display:grid;
+    grid-template-columns:1.1fr .9fr; gap:40px; align-items:center;
+  }
+  @media (max-width:820px){ .privacy{grid-template-columns:1fr;} }
+  .privacy h2{color:#FCF9F2;}
+  .privacy p{color:#C4CFC2;}
+  .privacy p strong{color:#FCF9F2;}
+  .privacy ul{list-style:none; margin:0; padding:0;}
+  .privacy li{
+    padding:13px 0; border-bottom:1px solid rgba(141,191,176,.25);
+    display:flex; gap:12px; align-items:baseline; color:#DCE5DB;
+  }
+  .privacy li:last-child{border-bottom:none;}
+  .privacy li::before{content:""; width:8px; height:8px; border-radius:50%;
+    background:var(--mint); flex:none; position:relative; top:-1px;}
+  .privacy li strong{color:#FCF9F2;}
+
+  .split{display:grid; grid-template-columns:1fr 1fr; gap:44px; align-items:start;}
+  @media (max-width:820px){ .split{grid-template-columns:1fr;} }
+  .split p{color:var(--muted);}
+  .split p strong{color:var(--ink);}
+  .greet-demo{
+    background:var(--surface); border:1px solid var(--line);
+    border-radius:var(--radius); padding:28px; text-align:center;
+  }
+  .greet-demo .g1{font-family:Georgia, serif; font-size:30px; margin:0 0 6px; font-weight:600;}
+  .greet-demo .g2{color:var(--muted); margin:0 0 20px; font-size:14px;}
+  .greet-demo .rows{text-align:left; font-size:15px; color:var(--muted);}
+  .greet-demo .rows div{
+    display:flex; justify-content:space-between; gap:16px;
+    padding:9px 0; border-top:1px solid var(--line);
+  }
+  .greet-demo .rows span:last-child{color:var(--ink); font-weight:600; text-align:right;}
+
+  .swipe-demo{
+    background:var(--surface); border:1px solid var(--line);
+    border-radius:var(--radius); padding:26px; overflow:hidden;
+  }
+  .swipe-track{position:relative; border-radius:16px; background:var(--danger);
+    min-height:86px; display:flex; align-items:center; padding:0 20px;
+    color:#FFFFFF; font-weight:650; font-size:15px;}
+  @media (prefers-color-scheme: dark){ .swipe-track{color:#2A1210;} }
+  .swipe-card{
+    position:absolute; inset:0; background:var(--bg); border:1px solid var(--line);
+    border-radius:16px; padding:16px 18px; transform:translateX(-38%);
+  }
+  .swipe-card h3{margin:0 0 3px; font-size:16px; color:var(--ink);}
+  .swipe-card p{margin:0; font-size:14px; color:var(--muted);}
+  .swipe-steps{margin:20px 0 0; padding-left:20px; color:var(--muted);}
+  .swipe-steps li{margin-bottom:8px;}
+  .swipe-steps strong{color:var(--ink);}
+
+  .steps{display:grid; grid-template-columns:repeat(3,1fr); gap:18px; counter-reset:step;}
+  @media (max-width:760px){ .steps{grid-template-columns:1fr;} }
+  .step{
+    border:1px solid var(--line); border-radius:var(--radius);
+    padding:26px; background:var(--surface);
+  }
+  .step::before{
+    counter-increment:step; content:counter(step);
+    display:flex; align-items:center; justify-content:center;
+    width:38px; height:38px; border-radius:50%; margin-bottom:16px;
+    background:var(--accent); color:var(--accent-ink); font-weight:700;
+  }
+  .step h3{margin:0 0 8px; font-size:18px;}
+  .step p{margin:0; color:var(--muted); font-size:15.5px;}
+  code{
+    background:var(--field); border-radius:6px; padding:1px 7px;
+    font-family:ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size:.92em;
+  }
+
+  .faq{max-width:760px;}
+  details{
+    border-bottom:1px solid var(--line); padding:18px 2px;
+  }
+  summary{
+    cursor:pointer; font-weight:650; font-size:18px; list-style:none;
+    display:flex; justify-content:space-between; gap:16px; align-items:baseline;
+  }
+  summary::-webkit-details-marker{display:none;}
+  summary::after{content:"+"; color:var(--accent); font-size:22px; line-height:1;}
+  details[open ] summary::after{content:"–";}
+  details p{color:var(--muted); margin:12px 0 2px;}
+
+  .final{
+    text-align:center; padding:84px 0 72px;
+  }
+  .final img{width:84px; height:84px; border-radius:20px; margin-bottom:24px;}
+  .final h2{max-width:16em; margin-left:auto; margin-right:auto;}
+  .final p{color:var(--muted); max-width:36em; margin:0 auto 30px; font-size:18px;}
+  .final .cta{justify-content:center;}
+
+  footer.site{
+    border-top:1px solid var(--line); padding:34px 0 44px;
+    display:flex; justify-content:space-between; gap:18px; flex-wrap:wrap;
+    color:var(--muted); font-size:14.5px;
+  }
+  footer.site nav{display:flex; gap:20px; flex-wrap:wrap;}
+  footer.site a{color:var(--muted);}
+
+  .reveal{opacity:0; transform:translateY(18px); transition:opacity .6s ease, transform .6s ease;}
+  .reveal.in{opacity:1; transform:none;}
+  @media (prefers-reduced-motion: reduce){ .reveal{opacity:1; transform:none;} }
+  .no-js .reveal{opacity:1; transform:none;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="site">
+    <a class="brand" href="./">
+      <img src="icon.png" alt="" width="40" height="40" />
+      <span>Thoughts<small>Catch your thoughts. Revisit anytime.</small></span>
+    </a>
+    <nav class="site" aria-label="Page">
+      <a href="#moments">Moments</a>
+      <a href="#features">Features</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/AbyBijo/Thoughts">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="hero">
+      <div>
+        <p class="eyebrow">A private notebook for Android</p>
+        <h1>The thought you almost lost<span class="dot">.</span></h1>
+        <p class="lede">It arrives at 2 a.m., halfway through a lecture, in the
+          middle of prayer — a line, an idea, a decision suddenly clear.
+          You tell yourself <em>I'll remember this.</em> By morning, it's gone.</p>
+        <p class="promise"><strong>Thoughts</strong> exists for that exact moment.
+          Open it, write it down in seconds, close it. No account, no cloud,
+          no analytics, no AI reading over your shoulder — everything stays
+          on your phone, waiting for the day it matters again.</p>
+        <div class="cta">
+          <a class="btn primary" href="https://github.com/AbyBijo/Thoughts/actions">Get the latest build</a>
+          <a class="btn ghost" href="https://github.com/AbyBijo/Thoughts">View on GitHub</a>
+        </div>
+        <p class="cta-note">Honest note: no Play Store listing or published Release yet —
+          signed builds live in GitHub Actions artifacts. The
+          <code>Thoughts-phone-arm64</code> build fits most phones.</p>
+        <ul class="facts">
+          <li>Android 7.0+</li>
+          <li>Version 2.6.0</li>
+          <li>Works fully offline</li>
+          <li>Zero third-party dependencies</li>
+          <li>MIT NON-AI License</li>
+        </ul>
+      </div>
+
+      <div class="phone-scene">
+        <div>
+          <div class="phone" role="img" aria-label="Illustration of the Thoughts home screen: an evening greeting, a pinned thought, a resurfaced memory, and the composer">
+            <div class="screen" aria-hidden="true">
+              <p class="date">Sunday, 27 December</p>
+              <p class="greeting">Good evening, Aby</p>
+              <p class="pinned-label">Pinned</p>
+              <div class="card">
+                <h3>Why I build</h3>
+                <p>Understand deeply. Build competently. The rest is noise.</p>
+                <div class="meta"><span class="tag">#purpose</span><span>9:41 PM</span><span class="spacer"></span><span class="star">★</span></div>
+              </div>
+              <div class="resurface">
+                <strong>On this day · a year ago</strong>
+                “Gratitude is a discipline, not a mood.”
+              </div>
+              <div class="card">
+                <h3>Lecture spark</h3>
+                <p>Normalization finally clicked — one fact, one place. #exam</p>
+                <div class="meta"><span class="tag">#exam</span><span>11:02 AM</span><span class="spacer"></span><span class="star">☆</span></div>
+              </div>
+              <div class="composer">
+                <span class="hint">Catch a thought…</span>
+                <span class="send">↑</span>
+              </div>
+            </div>
+          </div>
+          <p class="mock-note">An illustration of the home screen, drawn in HTML/CSS.</p>
+        </div>
+      </div>
+    </div>
+
+    <section id="moments" class="reveal">
+      <h2>Moments Thoughts was made for</h2>
+      <p class="section-lede">Not features looking for a use — real moments,
+        each one matched to the part of Thoughts that catches it.</p>
+      <div class="grid">
+        <article class="tile">
+          <p class="when">2 a.m., half asleep</p>
+          <h3>An idea too good to lose</h3>
+          <p>Start writing and fall asleep mid-sentence. <strong>Draft autosave</strong>
+            means the half-written thought is still there in the morning.</p>
+        </article>
+        <article class="tile">
+          <p class="when">In class</p>
+          <h3>One sentence makes it click</h3>
+          <p>Write it with a <strong>#exam</strong> tag. The filter chip finds it again
+            the night before the test — no folder archaeology.</p>
+        </article>
+        <article class="tile">
+          <p class="when">After prayer</p>
+          <h3>A line that stayed with you</h3>
+          <p>Star it. A year later, <strong>On this day</strong> quietly brings it
+            back — a small mercy from your past self.</p>
+        </article>
+        <article class="tile">
+          <p class="when">Someone says something</p>
+          <h3>Words you never want to forget</h3>
+          <p><strong>Share straight into Thoughts</strong> from any app, or long-press
+            the icon and tap <em>New thought</em>. Caught in seconds.</p>
+        </article>
+        <article class="tile">
+          <p class="when">Weighing a decision</p>
+          <h3>The question that keeps circling</h3>
+          <p><strong>Pin it to the top.</strong> It stays in sight, above the scroll,
+            until the answer settles.</p>
+        </article>
+        <article class="tile">
+          <p class="when">A story begins</p>
+          <h3>One line of a poem, a project, a book</h3>
+          <p>Markdown when you want structure, plain text when you don't.
+            Long thoughts <strong>collapse gracefully</strong> past twelve lines.</p>
+        </article>
+        <article class="tile">
+          <p class="when">On the road</p>
+          <h3>An observation, gone in a minute</h3>
+          <p>The composer is the first thing you see. One tap in, one tap out —
+            <strong>no account wall</strong> between you and the thought.</p>
+        </article>
+        <article class="tile">
+          <p class="when">An ordinary day</p>
+          <h3>Gratitude, written down</h3>
+          <p>Search <strong>#grateful</strong> and every one you ever wrote returns,
+            highlighted, in a second. A record worth rereading.</p>
+        </article>
+        <article class="tile">
+          <p class="when">For your eyes only</p>
+          <h3>A reflection nobody else should read</h3>
+          <p>Optional <strong>app lock</strong> with PIN and fingerprint, and an
+            <strong>encrypted backup</strong> only your passphrase can open.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+</div>
+
+<section id="features" class="alt reveal">
+  <div class="wrap">
+    <h2>What it does, in the order life happens</h2>
+    <p class="section-lede">Catch it. Find it again. Keep it safe. Make it yours.</p>
+    <div class="verbs">
+      <article class="verb">
+        <h3>Catch<span class="dot">.</span></h3>
+        <p>The composer is home. Nothing stands between a thought and the page.</p>
+        <ul>
+          <li><strong>Draft autosave</strong> — a half-written thought survives closing the app, always</li>
+          <li>Optional heading, word count, Markdown toolbar and clean rendering with tappable links</li>
+          <li><strong>Share into Thoughts</strong> from any app; "New thought" launcher shortcut</li>
+          <li>Edit in place, with an honest edited stamp</li>
+        </ul>
+      </article>
+      <article class="verb">
+        <h3>Find again<span class="dot">.</span></h3>
+        <p>A notebook is only as good as the day it gives a thought back.</p>
+        <ul>
+          <li>Search with <strong>live match highlighting</strong></li>
+          <li><strong>#tags</strong> you invent as you write become filter chips automatically</li>
+          <li><strong>Pin</strong> the one thought that must stay on top while the rest scrolls</li>
+          <li><strong>Resurface</strong> — a quiet "On this day / Revisit" card. No streaks, no points, no gamification</li>
+        </ul>
+      </article>
+      <article class="verb">
+        <h3>Keep safe<span class="dot">.</span></h3>
+        <p>Your thoughts, under your control — including the mistakes.</p>
+        <ul>
+          <li>Atomic on-device storage, so a crash can't tear a thought in half</li>
+          <li><strong>Undo</strong> after deleting, and Recently deleted until <em>you</em> empty it</li>
+          <li><strong>Encrypted backup</strong> — AES-256-GCM sealed with your passphrase</li>
+          <li>JSON backup/import that merges by ID; Thoughts 1.5.1 backups still import</li>
+        </ul>
+      </article>
+      <article class="verb">
+        <h3>Make it yours<span class="dot">.</span></h3>
+        <p>A notebook should feel like its owner, not like a template.</p>
+        <ul>
+          <li>Warm, low-glare light theme; deep green dark theme — paper, not glare</li>
+          <li>Serif / Sans / Mono, or <strong>import your own TTF/OTF typeface</strong></li>
+          <li><strong>Your greeting, your words, your hours</strong> — alignment, size, weight, live preview</li>
+          <li>Text size, haptics, reduce-motion and confirm-before-delete, all yours to set</li>
+        </ul>
+      </article>
+    </div>
+  </div>
+</section>
+
+<div class="wrap">
+  <div>
+    <section id="privacy" class="reveal">
+      <div class="privacy">
+        <div>
+          <h2>Your inner life is not data.</h2>
+          <p>Thoughts was built on a simple conviction: the things you write
+            to yourself belong to you alone. There is <strong>no account to
+            create, no server to trust, no analytics SDK, no advertising,
+            and no AI feature</strong> — by design, not by omission.</p>
+          <p>The app works fully offline because there is nothing for it to
+            phone home to. If you back up, <strong>you choose the file and
+            you hold the passphrase</strong>. Nobody else can read it —
+            including the developer.</p>
+        </div>
+        <ul>
+          <li><span><strong>No account, no cloud, no sync</strong> — nothing leaves the phone</span></li>
+          <li><span><strong>No analytics, no ads, no AI</strong> — by design, permanently</span></li>
+          <li><span><strong>Optional app lock</strong> — PIN kept only as a salted PBKDF2 hash, fingerprint with PIN fallback</span></li>
+          <li><span><strong>Encrypted backup</strong> — AES-256-GCM, PBKDF2-HMAC-SHA256 at 120,000 iterations</span></li>
+          <li><span><strong>Zero third-party dependencies</strong> — the code is small enough to actually read</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="reveal">
+      <div class="split">
+        <div>
+          <h2>Good evening, exactly as you'd say it</h2>
+          <p>Most apps greet you the way a template does. Thoughts lets you
+            write the greeting yourself — <strong>your words for your
+            hours</strong>, with your name woven in wherever you place it.
+            "Still up, {name}?" at 2 a.m. is not only allowed; it's the point.</p>
+          <p>Choose the alignment, the typeface — including <strong>a font
+            file of your own</strong>, kept on-device until you delete it —
+            the weight and the size, with a live preview of exactly what
+            home will look like. The warm paper palette keeps first light
+            gentle, morning or midnight.</p>
+        </div>
+        <div class="greet-demo" aria-hidden="true">
+          <p class="g1">Still up, Aby?</p>
+          <p class="g2">Sunday, 27 December · 2:14 AM</p>
+          <div class="rows">
+            <div><span>Period</span><span>Night owl · 12 AM – 5 AM</span></div>
+            <div><span>Alignment</span><span>Centre</span></div>
+            <div><span>Typeface</span><span>Serif</span></div>
+            <div><span>Weight</span><span>Semibold</span></div>
+            <div><span>Size</span><span>30 px</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="reveal">
+      <div class="split">
+        <div class="swipe-demo" aria-hidden="true">
+          <div class="swipe-track">
+            <span>Delete</span>
+            <div class="swipe-card">
+              <h3>Draft of a hard message</h3>
+              <p>Written to think, not to send.</p>
+            </div>
+          </div>
+          <ol class="swipe-steps">
+            <li><strong>Pull</strong> — the card stretches with your finger</li>
+            <li><strong>Detach</strong> — past the threshold it pops, with a strong double haptic</li>
+            <li><strong>Change your mind</strong> — drag back and it re-attaches with a tick</li>
+            <li><strong>Release early</strong> — it springs home. Release past it — gone, with Undo waiting</li>
+          </ol>
+        </div>
+        <div>
+          <h2>A swipe you can feel</h2>
+          <p>Deleting a thought should feel like a decision, not an accident.
+            Thoughts uses a <strong>magnetic-detachment swipe</strong>: the
+            card resists, stretches, and only lets go when you mean it —
+            the same physical language as the newest Android.</p>
+          <p>And the haptics are real. Thoughts drives the vibration motor
+            directly — <strong>a tick, a thud, a success double</strong> —
+            instead of sending a request Android quietly ignores. Toggle
+            haptics on and you feel the preview immediately. Reduce-motion
+            is respected throughout: no stretch, no pop, instant and calm.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="get" class="reveal">
+      <h2>Get Thoughts</h2>
+      <p class="section-lede">Thoughts is young and honest about it: no Play Store
+        listing or published Release yet. Signed builds are produced by CI on
+        every push, and every build is release-signed — CI refuses to build at
+        all if the signing secrets are missing, so a build is never silently
+        debug-signed.</p>
+      <div class="steps">
+        <article class="step">
+          <h3>Open the builds</h3>
+          <p>Go to <a href="https://github.com/AbyBijo/Thoughts/actions">GitHub Actions</a>
+            and pick the latest successful run.</p>
+        </article>
+        <article class="step">
+          <h3>Download the artifact</h3>
+          <p><code>Thoughts-phone-arm64</code> fits most phones.
+            <code>armeabi-v7a</code> for older 32-bit phones,
+            <code>x86_64</code> for emulators, <code>universal</code> for everything.</p>
+        </article>
+        <article class="step">
+          <h3>Install and write</h3>
+          <p>Android 7.0 or newer. Onboarding asks your name — then the
+            composer is waiting. Prefer source? The
+            <a href="https://github.com/AbyBijo/Thoughts">repository</a> builds
+            with Flutter and zero third-party dependencies.</p>
+        </article>
+      </div>
+      <p style="color:var(--muted); margin-top:26px;"><strong style="color:var(--ink);">Coming from Thoughts 1.5.1?</strong>
+        Welcome back. Export a backup in the old app
+        (Settings → Backup → Export backup), install 2.6.0, then import it
+        (Settings → Backup → Import backup). Favorites, dates, edits and
+        Recently deleted all come across.</p>
+    </section>
+
+    <section id="faq" class="reveal">
+      <h2>Questions, answered plainly</h2>
+      <div class="faq">
+        <details>
+          <summary>Do I need an account?</summary>
+          <p>No. There is no sign-up, no login, no email. Install it and write.
+            Your name, if you give one, is only used to greet you — on your phone.</p>
+        </details>
+        <details>
+          <summary>Where do my thoughts live?</summary>
+          <p>Only on your device, in the app's private storage, written
+            atomically so a crash can't corrupt them. Nothing is uploaded,
+            because there is no server to upload to.</p>
+        </details>
+        <details>
+          <summary>Is there any AI in it?</summary>
+          <p>None — deliberately. No AI writing, no AI summaries, no training
+            on your words. Even the license says so: Thoughts is released
+            under the <a href="https://github.com/AbyBijo/Thoughts/blob/main/LICENSE">MIT NON-AI License</a>,
+            which forbids using the code to train AI models.</p>
+        </details>
+        <details>
+          <summary>What does it cost?</summary>
+          <p>Nothing. No ads, no subscription, no paid tier hiding the good
+            parts. If it keeps one idea safe for you, a star on GitHub is
+            thanks enough.</p>
+        </details>
+        <details>
+          <summary>Which Android versions work?</summary>
+          <p>Android 7.0 (API 24) and newer. Fingerprint/face unlock needs
+            Android 9+ and a secure lock screen; the PIN always works.</p>
+        </details>
+        <details>
+          <summary>What if I lose my phone?</summary>
+          <p>Your thoughts are only as safe as your backup. Export a plain
+            JSON backup, or an encrypted one sealed with a passphrase only
+            you know — and keep that passphrase safe, because an encrypted
+            backup cannot be recovered without it. Not by you, not by us.</p>
+        </details>
+        <details>
+          <summary>Can I read the code?</summary>
+          <p>Please do. The full source is on
+            <a href="https://github.com/AbyBijo/Thoughts">GitHub</a>, with zero
+            third-party Dart dependencies — small enough to actually audit,
+            which is exactly how private software should be.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="final reveal">
+      <img src="icon.png" alt="Thoughts app icon" width="84" height="84" />
+      <h2>Your next thought deserves to survive the night.</h2>
+      <p>Catch it in seconds. Keep it on your phone, under your control.
+        Revisit it on the day it matters.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/AbyBijo/Thoughts/actions">Get the latest build</a>
+        <a class="btn ghost" href="https://github.com/AbyBijo/Thoughts">Star on GitHub</a>
+      </div>
+      <p class="cta-note">If Thoughts keeps even one 2 a.m. line safe for you,
+        a star helps another person find it. That's all — no newsletter, no funnel.</p>
+    </section>
+  </div>
+
+  <footer class="site">
+    <div>
+      <strong style="color:var(--ink);">Thoughts</strong> · Catch your thoughts. Revisit anytime.<br />
+      Designed and built by <a href="https://github.com/AbyBijo">Aby Bijo</a> ·
+      <a href="https://github.com/AbyBijo/Thoughts/blob/main/LICENSE">MIT NON-AI License</a> ·
+      © <span id="year">2026</span> Aby Bijo
+    </div>
+    <nav aria-label="Footer">
+      <a href="https://github.com/AbyBijo/Thoughts">GitHub</a>
+      <a href="https://github.com/AbyBijo/Thoughts/actions">Builds</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+  </footer>
+</div>
+
+<script>
+  (function () {
+    var year = document.getElementById('year');
+    if (year) year.textContent = new Date().getFullYear();
+    var items = document.querySelectorAll('.reveal');
+    if (!('IntersectionObserver' in window) ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      items.forEach(function (el) { el.classList.add('in'); });
+      return;
+    }
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('in');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.08 });
+    items.forEach(function (el) { io.observe(el); });
+  })();
+</script>
+</body>
+</html>
