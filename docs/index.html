@@ -1,710 +1,645 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Thoughts — Catch your thoughts. Revisit anytime.</title>
-<meta name="description" content="Thoughts is a private Android notebook that lives entirely on your phone. No account, no cloud, no analytics, no AI. Catch the 2 a.m. idea, the lecture spark, the line from prayer — and revisit it when it matters." />
-<meta property="og:title" content="Thoughts — Catch your thoughts. Revisit anytime." />
-<meta property="og:description" content="A private, on-device notebook for Android. No account, no cloud, no AI reading over your shoulder. Just you, and the thought you almost lost." />
-<meta property="og:type" content="website" />
-<meta property="og:url" content="https://abybijo.github.io/Thoughts/" />
-<meta property="og:image" content="https://abybijo.github.io/Thoughts/icon.png" />
-<meta name="twitter:card" content="summary" />
-<link rel="icon" type="image/png" href="icon.png" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Thoughts — The thought you almost lost.</title>
+<meta name="description" content="Thoughts is a private notebook for Android. Catch your thoughts. Revisit anytime. No account, no cloud, no AI — everything stays on your phone.">
+<meta property="og:title" content="Thoughts — The thought you almost lost.">
+<meta property="og:description" content="A private notebook for Android. No account. No cloud. No AI. Yours.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://abybijo.github.io/Thoughts/">
+<meta property="og:image" content="https://abybijo.github.io/Thoughts/icon.png">
+<link rel="icon" href="icon.png">
 <style>
-  :root{
-    --bg:#F6F1E7; --surface:#FCF9F2; --field:#EFE8D8; --ink:#26302A;
-    --muted:#5C685E; --faint:#8A948A; --line:#E3DCCB; --accent:#35685C;
-    --accent-ink:#FFFFFF; --deep:#1B2A26; --mint:#8DBFB0; --danger:#B04A42;
-    --shadow:0 24px 60px rgba(27,42,38,.16), 0 4px 16px rgba(27,42,38,.08);
-    --radius:20px;
-  }
-  @media (prefers-color-scheme: dark){
-    :root{
-      --bg:#121613; --surface:#1B211D; --field:#232B26; --ink:#E8EBE6;
-      --muted:#A7B3A8; --faint:#7E8B7F; --line:#2A332C; --accent:#93C4B2;
-      --accent-ink:#12211B; --deep:#0E1713; --mint:#93C4B2; --danger:#D98A82;
-      --shadow:0 24px 60px rgba(0,0,0,.5), 0 4px 16px rgba(0,0,0,.35);
-    }
-  }
-  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
-  html{scroll-behavior:smooth;}
-  @media (prefers-reduced-motion: reduce){
-    html{scroll-behavior:auto;}
-    *,*::before,*::after{animation:none !important; transition:none !important;}
-  }
-  body{
-    margin:0; background:var(--bg); color:var(--ink);
-    font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    line-height:1.65; font-size:17px;
-  }
-  .serif{font-family:Georgia, "Times New Roman", "Noto Serif", serif;}
-  a{color:var(--accent); text-decoration:none;}
-  a:hover{text-decoration:underline;}
-  a:focus-visible, button:focus-visible, summary:focus-visible{
-    outline:none; border-color:var(--faint);
-    box-shadow:0 0 0 2px var(--bg), 0 0 0 4px var(--faint);
-    border-radius:8px;
-  }
-  .wrap{max-width:1080px; margin:0 auto; padding:0 22px;}
-  header.site{
-    display:flex; align-items:center; justify-content:space-between;
-    padding:20px 0; gap:16px; flex-wrap:wrap;
-  }
-  .brand{display:flex; align-items:center; gap:12px; color:var(--ink); font-weight:700; font-size:20px;}
-  .brand:hover{text-decoration:none;}
-  .brand img{width:40px; height:40px; border-radius:10px; display:block;}
-  .brand small{display:block; font-weight:400; font-size:12.5px; color:var(--muted); line-height:1.3;}
-  nav.site{display:flex; gap:22px; font-size:15px;}
-  nav.site a{color:var(--muted);}
-  nav.site a:hover{color:var(--ink); text-decoration:none;}
+:root{
+  --paper:#F6F1E7; --paper2:#FCF9F2; --ink:#26302A; --muted:#5C685E;
+  --deep:#1B2A26; --deep2:#121613; --accent:#35685C; --mint:#93C4B2;
+  --line:#E3DCCB; --danger:#B04A42; --cream:#F2EDE0;
+  --serif:ui-serif,"New York",Georgia,"Times New Roman",serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --spring:cubic-bezier(.32,.72,0,1);
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html{scroll-behavior:smooth}
+body{background:var(--paper);color:var(--ink);font-family:var(--sans);
+  font-size:17px;line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+::selection{background:var(--mint);color:var(--deep)}
+a{color:inherit;text-decoration:none}
+a:focus-visible,button:focus-visible{outline:2px solid #8A948A;outline-offset:3px;border-radius:6px}
+img{display:block}
 
-  .hero{
-    display:grid; grid-template-columns:1.05fr .95fr; gap:48px;
-    align-items:center; padding:44px 0 72px;
-  }
-  @media (max-width:820px){ .hero{grid-template-columns:1fr; padding-top:20px;} }
-  .eyebrow{
-    display:inline-flex; align-items:center; gap:8px; font-size:13px;
-    letter-spacing:.14em; text-transform:uppercase; color:var(--accent);
-    font-weight:700; margin:0 0 18px;
-  }
-  .eyebrow::before{content:""; width:9px; height:9px; border-radius:50%; background:var(--mint);}
-  h1{
-    font-family:Georgia, "Times New Roman", "Noto Serif", serif;
-    font-size:clamp(40px, 6.2vw, 64px); line-height:1.08; margin:0 0 20px;
-    font-weight:600; letter-spacing:-.01em;
-  }
-  h1 .dot{color:var(--mint);}
-  .lede{font-size:20px; color:var(--muted); margin:0 0 14px; max-width:34em;}
-  .lede strong{color:var(--ink);}
-  .promise{margin:0 0 30px; color:var(--muted);}
-  .cta{display:flex; gap:14px; flex-wrap:wrap; margin-bottom:16px;}
-  .btn{
-    display:inline-block; padding:14px 26px; border-radius:999px;
-    font-weight:650; font-size:16px; border:1px solid var(--accent);
-    transition:transform .18s ease, background .18s ease;
-  }
-  .btn:hover{text-decoration:none; transform:translateY(-1px);}
-  .btn.primary{background:var(--accent); color:var(--accent-ink);}
-  .btn.ghost{background:transparent; color:var(--accent);}
-  .cta-note{font-size:14px; color:var(--faint); margin:0;}
-  .facts{display:flex; gap:10px; flex-wrap:wrap; margin-top:26px; padding:0; list-style:none;}
-  .facts li{
-    border:1px solid var(--line); background:var(--surface); color:var(--muted);
-    padding:6px 14px; border-radius:999px; font-size:13.5px;
-  }
+/* ---------- translucent nav ---------- */
+nav{position:fixed;inset:0 0 auto 0;z-index:50;
+  background:rgba(246,241,231,.72);-webkit-backdrop-filter:blur(20px) saturate(160%);
+  backdrop-filter:blur(20px) saturate(160%);
+  border-bottom:1px solid rgba(38,48,42,.07)}
+.nav-in{max-width:1120px;margin:0 auto;padding:.8rem 1.4rem;
+  display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.brand{display:flex;align-items:center;gap:.6rem;font-weight:650;letter-spacing:-.01em}
+.brand img{width:30px;height:30px;border-radius:8px;
+  box-shadow:0 4px 14px rgba(27,42,38,.25)}
+.nav-links{display:flex;align-items:center;gap:1.6rem;font-size:.92rem;color:var(--muted)}
+.nav-links a{transition:color .25s}
+.nav-links a:hover{color:var(--ink)}
+.nav-cta{background:var(--deep);color:var(--cream)!important;padding:.5rem 1.1rem;
+  border-radius:999px;font-weight:600;box-shadow:0 6px 18px rgba(27,42,38,.28)}
+@media(max-width:560px){.nav-links a:not(.nav-cta){display:none}}
 
-  /* Phone mockup — pure HTML/CSS illustration of the app */
-  .phone-scene{display:flex; justify-content:center;}
-  .phone{
-    width:min(340px, 88vw); background:var(--deep); border-radius:44px;
-    padding:12px; box-shadow:var(--shadow); transform:rotate(1.2deg);
-  }
-  .screen{
-    background:var(--bg); border-radius:34px; padding:26px 20px 20px;
-    min-height:560px; display:flex; flex-direction:column; gap:14px;
-    overflow:hidden;
-  }
-  .screen .date{font-size:13px; color:var(--muted); margin:0;}
-  .screen .greeting{
-    font-family:Georgia, "Times New Roman", serif; font-size:29px;
-    line-height:1.2; margin:2px 0 4px; font-weight:600;
-  }
-  .pinned-label{
-    font-size:11.5px; letter-spacing:.14em; text-transform:uppercase;
-    color:var(--accent); font-weight:700; margin:4px 2px 0;
-  }
-  .card{
-    background:var(--surface); border:1px solid var(--line);
-    border-radius:16px; padding:14px 16px 10px;
-  }
-  .card h3{margin:0 0 4px; font-size:16.5px; line-height:1.35;}
-  .card p{margin:0; font-size:14.5px; color:var(--muted); line-height:1.55;}
-  .card .meta{
-    display:flex; align-items:center; gap:10px; margin-top:10px;
-    font-size:12px; color:var(--faint);
-  }
-  .tag{
-    color:var(--accent); background:var(--field); border-radius:999px;
-    padding:2px 9px; font-weight:650;
-  }
-  .card .meta .spacer{flex:1;}
-  .star{color:var(--accent); font-size:16px; line-height:1;}
-  .resurface{
-    border:1px dashed var(--mint); border-radius:16px; padding:12px 16px;
-    font-size:13.5px; color:var(--muted);
-  }
-  .resurface strong{color:var(--accent); display:block; font-size:12px;
-    letter-spacing:.12em; text-transform:uppercase; margin-bottom:3px;}
-  .composer{
-    margin-top:auto; background:var(--surface); border:1px solid var(--line);
-    border-radius:18px; padding:14px 16px; display:flex; align-items:center; gap:12px;
-  }
-  .composer .hint{flex:1; color:var(--faint); font-size:15px;}
-  .send{
-    width:38px; height:38px; border-radius:50%; background:var(--accent);
-    color:var(--accent-ink); display:flex; align-items:center; justify-content:center;
-    font-size:17px; flex:none;
-  }
-  .mock-note{text-align:center; font-size:13px; color:var(--faint); margin:16px 0 0;}
+/* ---------- shared ---------- */
+section{position:relative}
+.wrap{max-width:1120px;margin:0 auto;padding:0 1.4rem}
+.eyebrow{font-size:.78rem;font-weight:700;letter-spacing:.22em;text-transform:uppercase;
+  color:var(--accent)}
+h1,h2{font-weight:700;letter-spacing:-.028em;line-height:1.02}
+.serif{font-family:var(--serif);font-weight:500;letter-spacing:-.015em}
+.btn{display:inline-flex;align-items:center;gap:.5rem;border-radius:999px;
+  padding:1rem 2rem;font-weight:650;font-size:1.02rem;will-change:transform;
+  transition:box-shadow .35s var(--spring)}
+.btn:active{transform:scale(.97)}
+.btn-primary{background:var(--deep);color:var(--cream);
+  box-shadow:0 14px 34px rgba(27,42,38,.32),inset 0 1px 0 rgba(242,237,224,.18)}
+.btn-primary:hover{box-shadow:0 20px 44px rgba(27,42,38,.38),inset 0 1px 0 rgba(242,237,224,.18)}
+.btn-ghost{color:var(--ink);box-shadow:inset 0 0 0 1.5px rgba(38,48,42,.22)}
+.btn-ghost:hover{box-shadow:inset 0 0 0 1.5px rgba(38,48,42,.45)}
+.small{font-size:.85rem;color:var(--muted)}
 
-  section{padding:64px 0;}
-  section.alt{background:var(--surface); border-top:1px solid var(--line); border-bottom:1px solid var(--line);}
-  h2{
-    font-family:Georgia, "Times New Roman", "Noto Serif", serif;
-    font-size:clamp(30px, 4.4vw, 42px); line-height:1.15; margin:0 0 14px; font-weight:600;
-  }
-  .section-lede{color:var(--muted); font-size:18px; max-width:42em; margin:0 0 38px;}
-  .grid{display:grid; grid-template-columns:repeat(3, 1fr); gap:18px;}
-  @media (max-width:900px){ .grid{grid-template-columns:repeat(2,1fr);} }
-  @media (max-width:580px){ .grid{grid-template-columns:1fr;} }
-  .tile{
-    background:var(--bg); border:1px solid var(--line); border-radius:var(--radius);
-    padding:24px; transition:transform .2s ease, box-shadow .2s ease;
-  }
-  section.alt .tile{background:var(--bg);}
-  .tile:hover{transform:translateY(-3px); box-shadow:var(--shadow);}
-  .tile .when{
-    font-size:12.5px; letter-spacing:.13em; text-transform:uppercase;
-    color:var(--accent); font-weight:700; margin:0 0 8px;
-  }
-  .tile h3{margin:0 0 8px; font-size:19px; line-height:1.35;}
-  .tile p{margin:0; color:var(--muted); font-size:15.5px;}
-  .tile p strong{color:var(--ink);}
+/* reveal (JS only) */
+html.js .rv{opacity:0;transform:translateY(36px)}
+html.js .rv.in{opacity:1;transform:none;
+  transition:opacity 1s var(--spring),transform 1.15s var(--spring)}
+html.js .rv.d1.in{transition-delay:.12s} html.js .rv.d2.in{transition-delay:.24s}
+html.js .rv.d3.in{transition-delay:.36s}
 
-  .verbs{display:grid; grid-template-columns:repeat(2,1fr); gap:18px;}
-  @media (max-width:760px){ .verbs{grid-template-columns:1fr;} }
-  .verb{
-    border:1px solid var(--line); border-radius:var(--radius);
-    padding:28px; background:var(--surface);
-  }
-  .verb h3{
-    font-family:Georgia, "Times New Roman", serif; font-size:26px;
-    margin:0 0 6px; font-weight:600;
-  }
-  .verb h3 .dot{color:var(--mint);}
-  .verb > p{color:var(--muted); margin:0 0 16px;}
-  .verb ul{margin:0; padding-left:20px; color:var(--muted);}
-  .verb li{margin-bottom:7px;}
-  .verb li strong{color:var(--ink);}
+/* ---------- hero ---------- */
+.hero{min-height:100svh;display:flex;flex-direction:column;justify-content:center;
+  padding:8.5rem 0 5rem;overflow:hidden}
+.glow{position:absolute;border-radius:50%;pointer-events:none;will-change:transform}
+.glow-a{width:62vmax;height:62vmax;top:-28vmax;right:-18vmax;
+  background:radial-gradient(circle,rgba(147,196,178,.5),rgba(147,196,178,0) 65%)}
+.glow-b{width:48vmax;height:48vmax;bottom:-24vmax;left:-16vmax;
+  background:radial-gradient(circle,rgba(53,104,92,.28),rgba(53,104,92,0) 65%)}
+.dots{position:absolute;inset:0;pointer-events:none;will-change:transform}
+.dots i{position:absolute;border-radius:50%;background:var(--accent)}
+.hero-grid{position:relative;display:grid;grid-template-columns:1.05fr .95fr;
+  gap:3rem;align-items:center}
+.hero h1{font-size:clamp(3.2rem,8.5vw,6.4rem);margin:1.2rem 0 1.4rem}
+.hero h1 .serif{color:var(--accent)}
+.hero-sub{font-size:clamp(1.1rem,2vw,1.35rem);color:var(--muted);
+  max-width:26ch;line-height:1.5}
+.hero-ctas{display:flex;flex-wrap:wrap;gap:.9rem;margin-top:2.4rem}
+.hero-note{margin-top:1.2rem}
+.scroll-cue{position:absolute;left:50%;bottom:1.6rem;transform:translateX(-50%);
+  color:var(--muted);font-size:.75rem;letter-spacing:.28em;text-transform:uppercase;
+  display:flex;flex-direction:column;align-items:center;gap:.5rem}
+.scroll-cue::after{content:"";width:1px;height:38px;
+  background:linear-gradient(var(--accent),transparent);
+  animation:cue 2.4s var(--spring) infinite;transform-origin:top}
+@keyframes cue{0%{transform:scaleY(0)}45%{transform:scaleY(1)}100%{transform:scaleY(1);opacity:0}}
 
-  .privacy{
-    background:var(--deep); color:#E8EBE6; border-radius:28px;
-    padding:clamp(30px, 5vw, 56px); display:grid;
-    grid-template-columns:1.1fr .9fr; gap:40px; align-items:center;
-  }
-  @media (max-width:820px){ .privacy{grid-template-columns:1fr;} }
-  .privacy h2{color:#FCF9F2;}
-  .privacy p{color:#C4CFC2;}
-  .privacy p strong{color:#FCF9F2;}
-  .privacy ul{list-style:none; margin:0; padding:0;}
-  .privacy li{
-    padding:13px 0; border-bottom:1px solid rgba(141,191,176,.25);
-    display:flex; gap:12px; align-items:baseline; color:#DCE5DB;
-  }
-  .privacy li:last-child{border-bottom:none;}
-  .privacy li::before{content:""; width:8px; height:8px; border-radius:50%;
-    background:var(--mint); flex:none; position:relative; top:-1px;}
-  .privacy li strong{color:#FCF9F2;}
+/* phone + floating cards */
+.stage{position:relative;perspective:1400px;display:flex;justify-content:center}
+.phone{position:relative;width:min(320px,78vw);aspect-ratio:320/650;border-radius:46px;
+  background:var(--deep);padding:11px;will-change:transform;transform-style:preserve-3d;
+  box-shadow:0 60px 110px -30px rgba(27,42,38,.55),0 28px 50px -18px rgba(27,42,38,.4),
+    inset 0 0 0 1px rgba(242,237,224,.14)}
+.screen{position:relative;height:100%;border-radius:37px;overflow:hidden;
+  background:var(--paper);padding:1.7rem 1.25rem 1.2rem;
+  display:flex;flex-direction:column}
+.screen::before{content:"";position:absolute;top:10px;left:50%;transform:translateX(-50%);
+  width:86px;height:24px;border-radius:999px;background:var(--deep);z-index:5}
+.s-date{margin-top:1.5rem;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--muted);font-weight:650}
+.s-greet{font-family:var(--serif);font-size:1.72rem;line-height:1.15;margin:.35rem 0 1.3rem;
+  letter-spacing:-.01em}
+.card{background:var(--paper2);border:1px solid var(--line);border-radius:18px;
+  padding:.95rem 1.05rem;margin-bottom:.8rem;
+  box-shadow:0 10px 26px -12px rgba(38,48,42,.22)}
+.card h3{font-size:.98rem;letter-spacing:-.01em;display:flex;justify-content:space-between;gap:.6rem}
+.card h3 time{font-size:.72rem;color:var(--muted);font-weight:500;white-space:nowrap}
+.card p{font-size:.88rem;color:var(--muted);margin-top:.3rem;line-height:1.45}
+.tag{color:var(--accent);font-weight:650}
+.star{color:var(--accent)}
+.s-composer{margin-top:auto;background:var(--paper2);border:1px solid var(--line);
+  border-radius:20px;padding:1rem 1.05rem;display:flex;align-items:center;gap:.7rem;
+  box-shadow:0 16px 34px -14px rgba(38,48,42,.3)}
+.s-composer span{color:var(--muted);font-size:.92rem;flex:1}
+.s-send{width:34px;height:34px;border-radius:50%;background:var(--accent);color:#fff;
+  display:grid;place-items:center;font-size:1rem;flex:none;
+  box-shadow:0 8px 18px -6px rgba(53,104,92,.7)}
+.float-card{position:absolute;z-index:3;background:rgba(252,249,242,.88);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  border:1px solid rgba(227,220,203,.9);border-radius:16px;padding:.8rem 1rem;
+  font-size:.86rem;max-width:190px;will-change:transform;
+  box-shadow:0 26px 50px -18px rgba(27,42,38,.45)}
+.float-card b{display:block;font-size:.92rem;letter-spacing:-.01em}
+.float-card span{color:var(--muted)}
+.fc1{top:9%;left:-4%}
+.fc2{bottom:16%;right:-5%}
+.fc3{bottom:-3%;left:2%}
+@media(max-width:900px){
+  .hero-grid{grid-template-columns:1fr;text-align:center;gap:4rem}
+  .hero-sub{margin:0 auto}.hero-ctas{justify-content:center}
+  .fc1{left:0}.fc2{right:0}
+}
 
-  .split{display:grid; grid-template-columns:1fr 1fr; gap:44px; align-items:start;}
-  @media (max-width:820px){ .split{grid-template-columns:1fr;} }
-  .split p{color:var(--muted);}
-  .split p strong{color:var(--ink);}
-  .greet-demo{
-    background:var(--surface); border:1px solid var(--line);
-    border-radius:var(--radius); padding:28px; text-align:center;
-  }
-  .greet-demo .g1{font-family:Georgia, serif; font-size:30px; margin:0 0 6px; font-weight:600;}
-  .greet-demo .g2{color:var(--muted); margin:0 0 20px; font-size:14px;}
-  .greet-demo .rows{text-align:left; font-size:15px; color:var(--muted);}
-  .greet-demo .rows div{
-    display:flex; justify-content:space-between; gap:16px;
-    padding:9px 0; border-top:1px solid var(--line);
-  }
-  .greet-demo .rows span:last-child{color:var(--ink); font-weight:600; text-align:right;}
+/* ---------- scrollytelling ---------- */
+.story{background:var(--paper)}
+html.js .story{height:340vh}
+.story-sticky{padding:7rem 0}
+html.js .story-sticky{position:sticky;top:0;height:100svh;padding:0;
+  display:flex;align-items:center;overflow:hidden}
+.story-grid{display:grid;grid-template-columns:1fr 1fr;gap:3rem;align-items:center;width:100%}
+.panels{position:relative;min-height:340px}
+.panel{padding:3.5rem 0}
+html.js .panel{position:absolute;inset:0;padding:0;display:flex;flex-direction:column;
+  justify-content:center;opacity:0;pointer-events:none;will-change:transform,opacity}
+.panel h2{font-size:clamp(2.8rem,6.5vw,5rem);margin-bottom:1rem}
+.panel p{color:var(--muted);font-size:1.15rem;max-width:30ch}
+.mini{position:absolute;inset:0;padding:4.6rem 1.25rem 1.2rem;display:flex;
+  flex-direction:column;opacity:0;will-change:opacity,transform}
+html:not(.js) .mini{position:static;opacity:1;padding:0 0 1rem}
+.mini:first-child{opacity:1}
+.progress{position:absolute;left:0;bottom:2.2rem;display:flex;gap:.45rem}
+.progress i{width:26px;height:3px;border-radius:99px;background:var(--line)}
+@media(max-width:900px){
+  .story-grid{grid-template-columns:1fr;gap:2.2rem;text-align:center}
+  .panels{min-height:205px}
+  .panel p{margin:0 auto}
+  html.js .panel{align-items:center}
+  .story-phone .phone{width:min(205px,56vw)}
+  .progress{left:50%;transform:translateX(-50%)}
+}
 
-  .swipe-demo{
-    background:var(--surface); border:1px solid var(--line);
-    border-radius:var(--radius); padding:26px; overflow:hidden;
-  }
-  .swipe-track{position:relative; border-radius:16px; background:var(--danger);
-    min-height:86px; display:flex; align-items:center; padding:0 20px;
-    color:#FFFFFF; font-weight:650; font-size:15px;}
-  @media (prefers-color-scheme: dark){ .swipe-track{color:#2A1210;} }
-  .swipe-card{
-    position:absolute; inset:0; background:var(--bg); border:1px solid var(--line);
-    border-radius:16px; padding:16px 18px; transform:translateX(-38%);
-  }
-  .swipe-card h3{margin:0 0 3px; font-size:16px; color:var(--ink);}
-  .swipe-card p{margin:0; font-size:14px; color:var(--muted);}
-  .swipe-steps{margin:20px 0 0; padding-left:20px; color:var(--muted);}
-  .swipe-steps li{margin-bottom:8px;}
-  .swipe-steps strong{color:var(--ink);}
+/* ---------- privacy ---------- */
+.privacy{background:var(--deep2);color:var(--cream);overflow:hidden;
+  padding:clamp(7rem,18vh,11rem) 0;text-align:center}
+.privacy .glow-a{opacity:.55}
+.privacy h2{font-size:clamp(2.9rem,7.5vw,5.8rem);position:relative}
+.privacy h2 .serif{color:var(--mint)}
+.privacy p{position:relative;margin-top:1.6rem;color:rgba(242,237,224,.72);
+  font-size:clamp(1.05rem,2vw,1.3rem);letter-spacing:.01em}
+.privacy .dot{display:inline-block;width:.34em;height:.34em;border-radius:50%;
+  background:var(--mint);margin:0 .35em;vertical-align:middle}
 
-  .steps{display:grid; grid-template-columns:repeat(3,1fr); gap:18px; counter-reset:step;}
-  @media (max-width:760px){ .steps{grid-template-columns:1fr;} }
-  .step{
-    border:1px solid var(--line); border-radius:var(--radius);
-    padding:26px; background:var(--surface);
-  }
-  .step::before{
-    counter-increment:step; content:counter(step);
-    display:flex; align-items:center; justify-content:center;
-    width:38px; height:38px; border-radius:50%; margin-bottom:16px;
-    background:var(--accent); color:var(--accent-ink); font-weight:700;
-  }
-  .step h3{margin:0 0 8px; font-size:18px;}
-  .step p{margin:0; color:var(--muted); font-size:15.5px;}
-  code{
-    background:var(--field); border-radius:6px; padding:1px 7px;
-    font-family:ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size:.92em;
-  }
+/* ---------- feel / swipe demo ---------- */
+.feel{padding:clamp(6rem,15vh,9.5rem) 0;text-align:center;overflow:hidden}
+.feel h2{font-size:clamp(2.6rem,6vw,4.6rem)}
+.feel .sub{color:var(--muted);margin-top:1rem;font-size:1.12rem}
+.demo{position:relative;max-width:520px;margin:3.6rem auto 0;height:150px}
+.demo-bg{position:absolute;inset:0;border-radius:24px;display:flex;align-items:center;
+  justify-content:space-between;padding:0 1.6rem;font-weight:700;letter-spacing:.02em;
+  color:var(--cream);background:rgba(53,104,92,.12)}
+.demo-bg .del{color:#E8A49D}.demo-bg .fav{color:var(--accent)}
+.demo-card{position:absolute;inset:0;border-radius:24px;background:var(--paper2);
+  border:1px solid var(--line);text-align:left;padding:1.5rem 1.7rem;cursor:grab;
+  touch-action:pan-y;user-select:none;-webkit-user-select:none;will-change:transform;
+  box-shadow:0 34px 64px -24px rgba(27,42,38,.45)}
+.demo-card:active{cursor:grabbing}
+.demo-card h3{font-size:1.15rem;letter-spacing:-.015em;display:flex;
+  justify-content:space-between;gap:1rem}
+.demo-card h3 time{font-size:.78rem;color:var(--muted);font-weight:500}
+.demo-card p{color:var(--muted);margin-top:.45rem;font-size:.98rem}
+.demo-hint{margin-top:1.6rem;color:var(--muted);font-size:.9rem;
+  letter-spacing:.14em;text-transform:uppercase;font-weight:650}
 
-  .faq{max-width:760px;}
-  details{
-    border-bottom:1px solid var(--line); padding:18px 2px;
-  }
-  summary{
-    cursor:pointer; font-weight:650; font-size:18px; list-style:none;
-    display:flex; justify-content:space-between; gap:16px; align-items:baseline;
-  }
-  summary::-webkit-details-marker{display:none;}
-  summary::after{content:"+"; color:var(--accent); font-size:22px; line-height:1;}
-  details[open ] summary::after{content:"–";}
-  details p{color:var(--muted); margin:12px 0 2px;}
+/* ---------- final ---------- */
+.final{padding:clamp(7rem,17vh,11rem) 0 4rem;text-align:center;overflow:hidden}
+.final img{width:88px;height:88px;border-radius:24px;margin:0 auto 2.2rem;
+  box-shadow:0 30px 60px -18px rgba(27,42,38,.5)}
+.final h2{font-size:clamp(3rem,8vw,6rem)}
+.final h2 .serif{color:var(--accent)}
+.final .hero-ctas{justify-content:center}
+footer{border-top:1px solid var(--line);padding:2rem 0 2.6rem}
+.foot{display:flex;flex-wrap:wrap;gap:1rem 2rem;justify-content:space-between;
+  align-items:center;color:var(--muted);font-size:.92rem}
+.foot a:hover{color:var(--ink)}
 
-  .final{
-    text-align:center; padding:84px 0 72px;
-  }
-  .final img{width:84px; height:84px; border-radius:20px; margin-bottom:24px;}
-  .final h2{max-width:16em; margin-left:auto; margin-right:auto;}
-  .final p{color:var(--muted); max-width:36em; margin:0 auto 30px; font-size:18px;}
-  .final .cta{justify-content:center;}
-
-  footer.site{
-    border-top:1px solid var(--line); padding:34px 0 44px;
-    display:flex; justify-content:space-between; gap:18px; flex-wrap:wrap;
-    color:var(--muted); font-size:14.5px;
-  }
-  footer.site nav{display:flex; gap:20px; flex-wrap:wrap;}
-  footer.site a{color:var(--muted);}
-
-  .reveal{opacity:0; transform:translateY(18px); transition:opacity .6s ease, transform .6s ease;}
-  .reveal.in{opacity:1; transform:none;}
-  @media (prefers-reduced-motion: reduce){ .reveal{opacity:1; transform:none;} }
-  .no-js .reveal{opacity:1; transform:none;}
+/* ---------- reduced motion / transparency ---------- */
+@media (prefers-reduced-motion: reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation:none!important;transition:opacity .25s ease!important}
+  html.js .rv{opacity:1;transform:none}
+  html.js .story{height:auto}
+  html.js .story-sticky{position:static;height:auto;padding:7rem 0}
+  html.js .panel{position:static;opacity:1;pointer-events:auto;padding:3rem 0}
+  .mini{position:static;opacity:1;padding:0 0 1rem}
+  .scroll-cue{display:none}
+}
+@media (prefers-reduced-transparency: reduce){
+  nav,.float-card{background:var(--paper);-webkit-backdrop-filter:none;backdrop-filter:none}
+}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header class="site">
-    <a class="brand" href="./">
-      <img src="icon.png" alt="" width="40" height="40" />
-      <span>Thoughts<small>Catch your thoughts. Revisit anytime.</small></span>
-    </a>
-    <nav class="site" aria-label="Page">
-      <a href="#moments">Moments</a>
-      <a href="#features">Features</a>
-      <a href="#privacy">Privacy</a>
-      <a href="#faq">FAQ</a>
+
+<nav aria-label="Main">
+  <div class="nav-in">
+    <a class="brand" href="#top"><img src="icon.png" alt="">Thoughts</a>
+    <div class="nav-links">
       <a href="https://github.com/AbyBijo/Thoughts">GitHub</a>
-    </nav>
-  </header>
+      <a class="nav-cta" href="https://github.com/AbyBijo/Thoughts/actions">Get Thoughts</a>
+    </div>
+  </div>
+</nav>
 
-  <main>
-    <div class="hero">
-      <div>
-        <p class="eyebrow">A private notebook for Android</p>
-        <h1>The thought you almost lost<span class="dot">.</span></h1>
-        <p class="lede">It arrives at 2 a.m., halfway through a lecture, in the
-          middle of prayer — a line, an idea, a decision suddenly clear.
-          You tell yourself <em>I'll remember this.</em> By morning, it's gone.</p>
-        <p class="promise"><strong>Thoughts</strong> exists for that exact moment.
-          Open it, write it down in seconds, close it. No account, no cloud,
-          no analytics, no AI reading over your shoulder — everything stays
-          on your phone, waiting for the day it matters again.</p>
-        <div class="cta">
-          <a class="btn primary" href="https://github.com/AbyBijo/Thoughts/actions">Get the latest build</a>
-          <a class="btn ghost" href="https://github.com/AbyBijo/Thoughts">View on GitHub</a>
-        </div>
-        <p class="cta-note">Honest note: no Play Store listing or published Release yet —
-          signed builds live in GitHub Actions artifacts. The
-          <code>Thoughts-phone-arm64</code> build fits most phones.</p>
-        <ul class="facts">
-          <li>Android 7.0+</li>
-          <li>Version 2.6.0</li>
-          <li>Works fully offline</li>
-          <li>Zero third-party dependencies</li>
-          <li>MIT NON-AI License</li>
-        </ul>
-      </div>
+<main id="top">
 
-      <div class="phone-scene">
-        <div>
-          <div class="phone" role="img" aria-label="Illustration of the Thoughts home screen: an evening greeting, a pinned thought, a resurfaced memory, and the composer">
-            <div class="screen" aria-hidden="true">
-              <p class="date">Sunday, 27 December</p>
-              <p class="greeting">Good evening, Aby</p>
-              <p class="pinned-label">Pinned</p>
-              <div class="card">
-                <h3>Why I build</h3>
-                <p>Understand deeply. Build competently. The rest is noise.</p>
-                <div class="meta"><span class="tag">#purpose</span><span>9:41 PM</span><span class="spacer"></span><span class="star">★</span></div>
-              </div>
-              <div class="resurface">
-                <strong>On this day · a year ago</strong>
-                “Gratitude is a discipline, not a mood.”
-              </div>
-              <div class="card">
-                <h3>Lecture spark</h3>
-                <p>Normalization finally clicked — one fact, one place. #exam</p>
-                <div class="meta"><span class="tag">#exam</span><span>11:02 AM</span><span class="spacer"></span><span class="star">☆</span></div>
-              </div>
-              <div class="composer">
-                <span class="hint">Catch a thought…</span>
-                <span class="send">↑</span>
-              </div>
-            </div>
-          </div>
-          <p class="mock-note">An illustration of the home screen, drawn in HTML/CSS.</p>
-        </div>
+<!-- 1 · HERO -->
+<section class="hero">
+  <div class="glow glow-a" data-depth="0.25"></div>
+  <div class="glow glow-b" data-depth="0.45"></div>
+  <div class="dots" data-depth="0.7" aria-hidden="true"></div>
+  <div class="wrap hero-grid">
+    <div>
+      <p class="eyebrow rv">A private notebook for Android</p>
+      <h1 class="rv d1">The thought<br><span class="serif">you almost lost.</span></h1>
+      <p class="hero-sub rv d2">Catch it in two seconds.
+        Find it years later. It never leaves your phone.</p>
+      <div class="hero-ctas rv d3">
+        <a class="btn btn-primary magnetic" href="https://github.com/AbyBijo/Thoughts/actions">Get Thoughts</a>
+        <a class="btn btn-ghost" href="https://github.com/AbyBijo/Thoughts">View on GitHub</a>
       </div>
+      <p class="small hero-note rv d3">Free · Android 7+ · No account, ever</p>
     </div>
 
-    <section id="moments" class="reveal">
-      <h2>Moments Thoughts was made for</h2>
-      <p class="section-lede">Not features looking for a use — real moments,
-        each one matched to the part of Thoughts that catches it.</p>
-      <div class="grid">
-        <article class="tile">
-          <p class="when">2 a.m., half asleep</p>
-          <h3>An idea too good to lose</h3>
-          <p>Start writing and fall asleep mid-sentence. <strong>Draft autosave</strong>
-            means the half-written thought is still there in the morning.</p>
-        </article>
-        <article class="tile">
-          <p class="when">In class</p>
-          <h3>One sentence makes it click</h3>
-          <p>Write it with a <strong>#exam</strong> tag. The filter chip finds it again
-            the night before the test — no folder archaeology.</p>
-        </article>
-        <article class="tile">
-          <p class="when">After prayer</p>
-          <h3>A line that stayed with you</h3>
-          <p>Star it. A year later, <strong>On this day</strong> quietly brings it
-            back — a small mercy from your past self.</p>
-        </article>
-        <article class="tile">
-          <p class="when">Someone says something</p>
-          <h3>Words you never want to forget</h3>
-          <p><strong>Share straight into Thoughts</strong> from any app, or long-press
-            the icon and tap <em>New thought</em>. Caught in seconds.</p>
-        </article>
-        <article class="tile">
-          <p class="when">Weighing a decision</p>
-          <h3>The question that keeps circling</h3>
-          <p><strong>Pin it to the top.</strong> It stays in sight, above the scroll,
-            until the answer settles.</p>
-        </article>
-        <article class="tile">
-          <p class="when">A story begins</p>
-          <h3>One line of a poem, a project, a book</h3>
-          <p>Markdown when you want structure, plain text when you don't.
-            Long thoughts <strong>collapse gracefully</strong> past twelve lines.</p>
-        </article>
-        <article class="tile">
-          <p class="when">On the road</p>
-          <h3>An observation, gone in a minute</h3>
-          <p>The composer is the first thing you see. One tap in, one tap out —
-            <strong>no account wall</strong> between you and the thought.</p>
-        </article>
-        <article class="tile">
-          <p class="when">An ordinary day</p>
-          <h3>Gratitude, written down</h3>
-          <p>Search <strong>#grateful</strong> and every one you ever wrote returns,
-            highlighted, in a second. A record worth rereading.</p>
-        </article>
-        <article class="tile">
-          <p class="when">For your eyes only</p>
-          <h3>A reflection nobody else should read</h3>
-          <p>Optional <strong>app lock</strong> with PIN and fingerprint, and an
-            <strong>encrypted backup</strong> only your passphrase can open.</p>
-        </article>
+    <div class="stage rv d2" id="stage">
+      <div class="phone" id="heroPhone">
+        <div class="screen">
+          <p class="s-date">Sunday · 27 December</p>
+          <p class="s-greet">Good evening,<br>Aby.</p>
+          <div class="card">
+            <h3>Build the quiet thing <time>9:41 PM</time></h3>
+            <p>Not louder. Not faster. Just honest — and finished.
+              <span class="tag">#idea</span> <span class="star">★</span></p>
+          </div>
+          <div class="card">
+            <h3>On this day <time>1 yr ago</time></h3>
+            <p>“Discipline is remembering what you wanted.”</p>
+          </div>
+          <div class="s-composer"><span>Write a thought…</span><span class="s-send">↑</span></div>
+        </div>
       </div>
-    </section>
-  </main>
-</div>
+      <div class="float-card fc1" data-depth="1.6"><b>2:13 AM</b><span>Half asleep. Still caught.</span></div>
+      <div class="float-card fc2" data-depth="2.2"><b>On this day</b><span>It remembered. Quietly.</span></div>
+      <div class="float-card fc3" data-depth="1.2"><b>Only yours</b><span>No cloud. No feed. No AI.</span></div>
+    </div>
+  </div>
+  <div class="scroll-cue" aria-hidden="true">Scroll</div>
+</section>
 
-<section id="features" class="alt reveal">
-  <div class="wrap">
-    <h2>What it does, in the order life happens</h2>
-    <p class="section-lede">Catch it. Find it again. Keep it safe. Make it yours.</p>
-    <div class="verbs">
-      <article class="verb">
-        <h3>Catch<span class="dot">.</span></h3>
-        <p>The composer is home. Nothing stands between a thought and the page.</p>
-        <ul>
-          <li><strong>Draft autosave</strong> — a half-written thought survives closing the app, always</li>
-          <li>Optional heading, word count, Markdown toolbar and clean rendering with tappable links</li>
-          <li><strong>Share into Thoughts</strong> from any app; "New thought" launcher shortcut</li>
-          <li>Edit in place, with an honest edited stamp</li>
-        </ul>
-      </article>
-      <article class="verb">
-        <h3>Find again<span class="dot">.</span></h3>
-        <p>A notebook is only as good as the day it gives a thought back.</p>
-        <ul>
-          <li>Search with <strong>live match highlighting</strong></li>
-          <li><strong>#tags</strong> you invent as you write become filter chips automatically</li>
-          <li><strong>Pin</strong> the one thought that must stay on top while the rest scrolls</li>
-          <li><strong>Resurface</strong> — a quiet "On this day / Revisit" card. No streaks, no points, no gamification</li>
-        </ul>
-      </article>
-      <article class="verb">
-        <h3>Keep safe<span class="dot">.</span></h3>
-        <p>Your thoughts, under your control — including the mistakes.</p>
-        <ul>
-          <li>Atomic on-device storage, so a crash can't tear a thought in half</li>
-          <li><strong>Undo</strong> after deleting, and Recently deleted until <em>you</em> empty it</li>
-          <li><strong>Encrypted backup</strong> — AES-256-GCM sealed with your passphrase</li>
-          <li>JSON backup/import that merges by ID; Thoughts 1.5.1 backups still import</li>
-        </ul>
-      </article>
-      <article class="verb">
-        <h3>Make it yours<span class="dot">.</span></h3>
-        <p>A notebook should feel like its owner, not like a template.</p>
-        <ul>
-          <li>Warm, low-glare light theme; deep green dark theme — paper, not glare</li>
-          <li>Serif / Sans / Mono, or <strong>import your own TTF/OTF typeface</strong></li>
-          <li><strong>Your greeting, your words, your hours</strong> — alignment, size, weight, live preview</li>
-          <li>Text size, haptics, reduce-motion and confirm-before-delete, all yours to set</li>
-        </ul>
-      </article>
+<!-- 2 · STORY -->
+<section class="story" id="story">
+  <div class="story-sticky">
+    <div class="wrap story-grid">
+      <div class="panels" id="panels">
+        <div class="panel">
+          <h2>Catch it.</h2>
+          <p>Two seconds, half a sentence, mid-thought.
+            Drafts save themselves — even if the app closes.</p>
+        </div>
+        <div class="panel">
+          <h2>Find it <span class="serif" style="color:var(--accent)">again.</span></h2>
+          <p>Search, tags, pins — and old thoughts that
+            resurface on their own day. No streaks. No noise.</p>
+        </div>
+        <div class="panel">
+          <h2>It's only <span class="serif" style="color:var(--accent)">yours.</span></h2>
+          <p>Locked if you want. Backed up encrypted if you want.
+            Read by no one else. Ever.</p>
+        </div>
+        <div class="progress" aria-hidden="true"><i></i><i></i><i></i></div>
+      </div>
+
+      <div class="stage story-phone">
+        <div class="phone" id="storyPhone">
+          <div class="screen">
+            <div class="mini">
+              <p class="s-date">New thought</p>
+              <p class="s-greet" style="font-size:1.45rem">The line from<br>this morning…</p>
+              <div class="card"><p>“Attention is the rarest form of generosity.”
+                <span class="tag">#keep</span></p></div>
+              <div class="s-composer"><span>Draft saved ✓</span><span class="s-send">↑</span></div>
+            </div>
+            <div class="mini">
+              <p class="s-date">Search</p>
+              <p class="s-greet" style="font-size:1.45rem">generosity</p>
+              <div class="card"><h3>Attention <time>Mar 4</time></h3>
+                <p>…the rarest form of <mark style="background:rgba(147,196,178,.55);border-radius:4px;padding:0 2px">generosity</mark>.</p></div>
+              <div class="card"><h3>Pinned <time>★</time></h3>
+                <p>What I want to become, in one page.</p></div>
+            </div>
+            <div class="mini" style="align-items:center;text-align:center;justify-content:center">
+              <div style="width:64px;height:64px;border-radius:50%;background:var(--deep);
+                display:grid;place-items:center;color:var(--mint);font-size:1.5rem;
+                box-shadow:0 20px 40px -14px rgba(27,42,38,.6)">🔒</div>
+              <p class="s-greet" style="font-size:1.5rem;margin-top:1.2rem">Locked.</p>
+              <p style="color:var(--muted);font-size:.92rem">PIN or fingerprint.<br>Encrypted backup, your passphrase.</p>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </section>
 
-<div class="wrap">
-  <div>
-    <section id="privacy" class="reveal">
-      <div class="privacy">
-        <div>
-          <h2>Your inner life is not data.</h2>
-          <p>Thoughts was built on a simple conviction: the things you write
-            to yourself belong to you alone. There is <strong>no account to
-            create, no server to trust, no analytics SDK, no advertising,
-            and no AI feature</strong> — by design, not by omission.</p>
-          <p>The app works fully offline because there is nothing for it to
-            phone home to. If you back up, <strong>you choose the file and
-            you hold the passphrase</strong>. Nobody else can read it —
-            including the developer.</p>
-        </div>
-        <ul>
-          <li><span><strong>No account, no cloud, no sync</strong> — nothing leaves the phone</span></li>
-          <li><span><strong>No analytics, no ads, no AI</strong> — by design, permanently</span></li>
-          <li><span><strong>Optional app lock</strong> — PIN kept only as a salted PBKDF2 hash, fingerprint with PIN fallback</span></li>
-          <li><span><strong>Encrypted backup</strong> — AES-256-GCM, PBKDF2-HMAC-SHA256 at 120,000 iterations</span></li>
-          <li><span><strong>Zero third-party dependencies</strong> — the code is small enough to actually read</span></li>
-        </ul>
-      </div>
-    </section>
-
-    <section class="reveal">
-      <div class="split">
-        <div>
-          <h2>Good evening, exactly as you'd say it</h2>
-          <p>Most apps greet you the way a template does. Thoughts lets you
-            write the greeting yourself — <strong>your words for your
-            hours</strong>, with your name woven in wherever you place it.
-            "Still up, {name}?" at 2 a.m. is not only allowed; it's the point.</p>
-          <p>Choose the alignment, the typeface — including <strong>a font
-            file of your own</strong>, kept on-device until you delete it —
-            the weight and the size, with a live preview of exactly what
-            home will look like. The warm paper palette keeps first light
-            gentle, morning or midnight.</p>
-        </div>
-        <div class="greet-demo" aria-hidden="true">
-          <p class="g1">Still up, Aby?</p>
-          <p class="g2">Sunday, 27 December · 2:14 AM</p>
-          <div class="rows">
-            <div><span>Period</span><span>Night owl · 12 AM – 5 AM</span></div>
-            <div><span>Alignment</span><span>Centre</span></div>
-            <div><span>Typeface</span><span>Serif</span></div>
-            <div><span>Weight</span><span>Semibold</span></div>
-            <div><span>Size</span><span>30 px</span></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="reveal">
-      <div class="split">
-        <div class="swipe-demo" aria-hidden="true">
-          <div class="swipe-track">
-            <span>Delete</span>
-            <div class="swipe-card">
-              <h3>Draft of a hard message</h3>
-              <p>Written to think, not to send.</p>
-            </div>
-          </div>
-          <ol class="swipe-steps">
-            <li><strong>Pull</strong> — the card stretches with your finger</li>
-            <li><strong>Detach</strong> — past the threshold it pops, with a strong double haptic</li>
-            <li><strong>Change your mind</strong> — drag back and it re-attaches with a tick</li>
-            <li><strong>Release early</strong> — it springs home. Release past it — gone, with Undo waiting</li>
-          </ol>
-        </div>
-        <div>
-          <h2>A swipe you can feel</h2>
-          <p>Deleting a thought should feel like a decision, not an accident.
-            Thoughts uses a <strong>magnetic-detachment swipe</strong>: the
-            card resists, stretches, and only lets go when you mean it —
-            the same physical language as the newest Android.</p>
-          <p>And the haptics are real. Thoughts drives the vibration motor
-            directly — <strong>a tick, a thud, a success double</strong> —
-            instead of sending a request Android quietly ignores. Toggle
-            haptics on and you feel the preview immediately. Reduce-motion
-            is respected throughout: no stretch, no pop, instant and calm.</p>
-        </div>
-      </div>
-    </section>
-
-    <section id="get" class="reveal">
-      <h2>Get Thoughts</h2>
-      <p class="section-lede">Thoughts is young and honest about it: no Play Store
-        listing or published Release yet. Signed builds are produced by CI on
-        every push, and every build is release-signed — CI refuses to build at
-        all if the signing secrets are missing, so a build is never silently
-        debug-signed.</p>
-      <div class="steps">
-        <article class="step">
-          <h3>Open the builds</h3>
-          <p>Go to <a href="https://github.com/AbyBijo/Thoughts/actions">GitHub Actions</a>
-            and pick the latest successful run.</p>
-        </article>
-        <article class="step">
-          <h3>Download the artifact</h3>
-          <p><code>Thoughts-phone-arm64</code> fits most phones.
-            <code>armeabi-v7a</code> for older 32-bit phones,
-            <code>x86_64</code> for emulators, <code>universal</code> for everything.</p>
-        </article>
-        <article class="step">
-          <h3>Install and write</h3>
-          <p>Android 7.0 or newer. Onboarding asks your name — then the
-            composer is waiting. Prefer source? The
-            <a href="https://github.com/AbyBijo/Thoughts">repository</a> builds
-            with Flutter and zero third-party dependencies.</p>
-        </article>
-      </div>
-      <p style="color:var(--muted); margin-top:26px;"><strong style="color:var(--ink);">Coming from Thoughts 1.5.1?</strong>
-        Welcome back. Export a backup in the old app
-        (Settings → Backup → Export backup), install 2.6.0, then import it
-        (Settings → Backup → Import backup). Favorites, dates, edits and
-        Recently deleted all come across.</p>
-    </section>
-
-    <section id="faq" class="reveal">
-      <h2>Questions, answered plainly</h2>
-      <div class="faq">
-        <details>
-          <summary>Do I need an account?</summary>
-          <p>No. There is no sign-up, no login, no email. Install it and write.
-            Your name, if you give one, is only used to greet you — on your phone.</p>
-        </details>
-        <details>
-          <summary>Where do my thoughts live?</summary>
-          <p>Only on your device, in the app's private storage, written
-            atomically so a crash can't corrupt them. Nothing is uploaded,
-            because there is no server to upload to.</p>
-        </details>
-        <details>
-          <summary>Is there any AI in it?</summary>
-          <p>None — deliberately. No AI writing, no AI summaries, no training
-            on your words. Even the license says so: Thoughts is released
-            under the <a href="https://github.com/AbyBijo/Thoughts/blob/main/LICENSE">MIT NON-AI License</a>,
-            which forbids using the code to train AI models.</p>
-        </details>
-        <details>
-          <summary>What does it cost?</summary>
-          <p>Nothing. No ads, no subscription, no paid tier hiding the good
-            parts. If it keeps one idea safe for you, a star on GitHub is
-            thanks enough.</p>
-        </details>
-        <details>
-          <summary>Which Android versions work?</summary>
-          <p>Android 7.0 (API 24) and newer. Fingerprint/face unlock needs
-            Android 9+ and a secure lock screen; the PIN always works.</p>
-        </details>
-        <details>
-          <summary>What if I lose my phone?</summary>
-          <p>Your thoughts are only as safe as your backup. Export a plain
-            JSON backup, or an encrypted one sealed with a passphrase only
-            you know — and keep that passphrase safe, because an encrypted
-            backup cannot be recovered without it. Not by you, not by us.</p>
-        </details>
-        <details>
-          <summary>Can I read the code?</summary>
-          <p>Please do. The full source is on
-            <a href="https://github.com/AbyBijo/Thoughts">GitHub</a>, with zero
-            third-party Dart dependencies — small enough to actually audit,
-            which is exactly how private software should be.</p>
-        </details>
-      </div>
-    </section>
-
-    <section class="final reveal">
-      <img src="icon.png" alt="Thoughts app icon" width="84" height="84" />
-      <h2>Your next thought deserves to survive the night.</h2>
-      <p>Catch it in seconds. Keep it on your phone, under your control.
-        Revisit it on the day it matters.</p>
-      <div class="cta">
-        <a class="btn primary" href="https://github.com/AbyBijo/Thoughts/actions">Get the latest build</a>
-        <a class="btn ghost" href="https://github.com/AbyBijo/Thoughts">Star on GitHub</a>
-      </div>
-      <p class="cta-note">If Thoughts keeps even one 2 a.m. line safe for you,
-        a star helps another person find it. That's all — no newsletter, no funnel.</p>
-    </section>
+<!-- 3 · PRIVACY -->
+<section class="privacy">
+  <div class="glow glow-a" data-depth="0.3"></div>
+  <div class="wrap">
+    <h2 class="rv">Your inner life<br><span class="serif">is not data.</span></h2>
+    <p class="rv d1">No account<span class="dot"></span>No cloud<span class="dot"></span>No analytics<span class="dot"></span>No AI</p>
   </div>
+</section>
 
-  <footer class="site">
-    <div>
-      <strong style="color:var(--ink);">Thoughts</strong> · Catch your thoughts. Revisit anytime.<br />
-      Designed and built by <a href="https://github.com/AbyBijo">Aby Bijo</a> ·
-      <a href="https://github.com/AbyBijo/Thoughts/blob/main/LICENSE">MIT NON-AI License</a> ·
-      © <span id="year">2026</span> Aby Bijo
+<!-- 4 · FEEL -->
+<section class="feel">
+  <div class="wrap">
+    <p class="eyebrow rv">Feel it</p>
+    <h2 class="rv d1">Swipe. <span class="serif" style="color:var(--accent)">Snap.</span> Gone.</h2>
+    <p class="sub rv d2">Try it — this card behaves like the app.</p>
+
+    <div class="demo rv d2" id="demo">
+      <div class="demo-bg" id="demoBg" aria-hidden="true">
+        <span class="fav">★ Favorite</span><span class="del">Delete</span>
+      </div>
+      <div class="demo-card" id="demoCard" role="img"
+           aria-label="Interactive demo card. Drag left or right.">
+        <h3>A thought worth keeping <time>9:41 PM</time></h3>
+        <p>Drag me. Feel the magnet catch — then let go.</p>
+      </div>
     </div>
-    <nav aria-label="Footer">
-      <a href="https://github.com/AbyBijo/Thoughts">GitHub</a>
-      <a href="https://github.com/AbyBijo/Thoughts/actions">Builds</a>
-      <a href="#privacy">Privacy</a>
-      <a href="#faq">FAQ</a>
-    </nav>
-  </footer>
-</div>
+    <p class="demo-hint" id="demoHint">← Drag →</p>
+  </div>
+</section>
+
+<!-- 5 · FINAL -->
+<section class="final">
+  <div class="glow glow-b" data-depth="0.4"></div>
+  <div class="wrap">
+    <img class="rv" src="icon.png" alt="Thoughts app icon">
+    <h2 class="rv d1">Catch your thoughts.<br><span class="serif">Revisit anytime.</span></h2>
+    <div class="hero-ctas rv d2">
+      <a class="btn btn-primary magnetic" href="https://github.com/AbyBijo/Thoughts/actions">Get Thoughts</a>
+      <a class="btn btn-ghost" href="https://github.com/AbyBijo/Thoughts">Star on GitHub ★</a>
+    </div>
+    <p class="small rv d3" style="margin-top:1.3rem">Signed builds live in GitHub Actions
+      (<b>Thoughts-phone-arm64</b> for most phones) — no Play Store listing yet.</p>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <span>Thoughts — by <a href="https://github.com/AbyBijo"><b>Aby Bijo</b></a></span>
+    <span>
+      <a href="https://github.com/AbyBijo/Thoughts">GitHub</a> ·
+      <a href="https://github.com/AbyBijo/Thoughts/blob/main/LICENSE">MIT NON-AI License</a>
+    </span>
+  </div>
+</footer>
 
 <script>
-  (function () {
-    var year = document.getElementById('year');
-    if (year) year.textContent = new Date().getFullYear();
-    var items = document.querySelectorAll('.reveal');
-    if (!('IntersectionObserver' in window) ||
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      items.forEach(function (el) { el.classList.add('in'); });
-      return;
+(function(){
+"use strict";
+var reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+var finePointer = matchMedia("(pointer: fine)").matches;
+document.documentElement.classList.add("js");
+
+function buzz(ms){ try{ if(navigator.vibrate) navigator.vibrate(ms); }catch(e){} }
+
+/* ---------- spring (Apple: damping + response) ---------- */
+function Spring(value, damping, response){
+  this.x = value; this.v = 0; this.target = value;
+  var w = 2*Math.PI/response;
+  this.k = w*w; this.c = 2*damping*w;
+}
+Spring.prototype.step = function(dt){
+  var f = -this.k*(this.x-this.target) - this.c*this.v;
+  this.v += f*dt; this.x += this.v*dt;
+  return Math.abs(this.x-this.target) > .01 || Math.abs(this.v) > .01;
+};
+
+/* ---------- reveal ---------- */
+var io = new IntersectionObserver(function(es){
+  es.forEach(function(e){ if(e.isIntersecting){ e.target.classList.add("in"); io.unobserve(e.target);} });
+},{threshold:.18});
+document.querySelectorAll(".rv").forEach(function(el){ io.observe(el); });
+
+/* ---------- press haptics (instant, on pointer-down) ---------- */
+document.querySelectorAll(".btn,.nav-cta").forEach(function(el){
+  el.addEventListener("pointerdown", function(){ buzz(8); }, {passive:true});
+});
+
+/* ---------- ambient dots ---------- */
+var dotsBox = document.querySelector(".dots");
+if(dotsBox && !reduced){
+  for(var i=0;i<26;i++){
+    var d=document.createElement("i"), s=2+Math.random()*4;
+    d.style.cssText="width:"+s+"px;height:"+s+"px;left:"+(Math.random()*100)+
+      "%;top:"+(Math.random()*100)+"%;opacity:"+(0.12+Math.random()*0.3);
+    dotsBox.appendChild(d);
+  }
+}
+
+/* ---------- parallax + tilt, spring-smoothed ---------- */
+var layers = [].slice.call(document.querySelectorAll("[data-depth]"));
+var phone = document.getElementById("heroPhone");
+var px = 0, py = 0;
+var sPx = new Spring(0,.85,.45), sPy = new Spring(0,.85,.45);
+if(finePointer && !reduced){
+  addEventListener("pointermove", function(e){
+    px = e.clientX/innerWidth - .5; py = e.clientY/innerHeight - .5;
+  }, {passive:true});
+}
+
+/* ---------- scrollytelling ---------- */
+var story = document.getElementById("story");
+var panels = [].slice.call(document.querySelectorAll(".panel"));
+var minis  = [].slice.call(document.querySelectorAll(".mini"));
+var bars   = [].slice.call(document.querySelectorAll(".progress i"));
+var storyPhone = document.getElementById("storyPhone");
+var sProg = new Spring(0,1,.5);
+
+function clamp(v,a,b){ return Math.max(a,Math.min(b,v)); }
+function seg(p,i){ return clamp(p*3 - i, 0, 1); }
+function fade(p,i){
+  var local = p*3 - i;
+  return clamp(1 - Math.abs(local - .5)*2.4, 0, 1);
+}
+
+var last = performance.now();
+function frame(now){
+  var dt = Math.min((now-last)/1000, .05); last = now;
+  if(!reduced){
+    sPx.target = px; sPy.target = py;
+    sPx.step(dt); sPy.step(dt);
+
+    layers.forEach(function(el){
+      var depth = parseFloat(el.dataset.depth);
+      var rect = el.parentElement.getBoundingClientRect();
+      var rel = clamp(-rect.top/innerHeight, -1.2, 1.2);
+      el.style.transform =
+        "translate3d("+(sPx.x*depth*22)+"px,"+
+        (rel*depth*46 + sPy.x*depth*14)+"px,0)";
+    });
+
+    if(phone){
+      phone.style.transform =
+        "rotateY("+(sPx.x*10)+"deg) rotateX("+(-sPy.x*8)+"deg)"+
+        " translateY("+(Math.sin(now/2400)*7)+"px)";
     }
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('in');
-          io.unobserve(entry.target);
-        }
+
+    if(story){
+      var r = story.getBoundingClientRect();
+      var total = story.offsetHeight - innerHeight;
+      var p = total > 0 ? clamp(-r.top/total, 0, 1) : 0;
+      sProg.target = p; sProg.step(dt);
+      var sp = clamp(sProg.x, 0, 1);
+      panels.forEach(function(el,i){
+        var w = fade(sp,i), local = sp*3 - i;
+        el.style.opacity = w;
+        el.style.transform = "translateY("+((0.5-local)*70)+"px)";
+        el.style.pointerEvents = w > .6 ? "auto" : "none";
       });
-    }, { threshold: 0.08 });
-    items.forEach(function (el) { io.observe(el); });
-  })();
+      minis.forEach(function(el,i){
+        var w = fade(sp,i);
+        el.style.opacity = w;
+        el.style.transform = "translateY("+((1-w)*26)+"px) scale("+(0.97+w*0.03)+")";
+      });
+      bars.forEach(function(el,i){
+        el.style.background =
+          "linear-gradient(90deg,var(--accent) "+(seg(sp,i)*100)+"%,var(--line) 0)";
+      });
+      if(storyPhone){
+        storyPhone.style.transform =
+          "rotateY("+((sp-.5)*-9)+"deg) translateY("+(Math.sin(now/2600)*5)+"px)";
+      }
+    }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* ---------- magnetic CTA (fine pointer only) ---------- */
+if(finePointer && !reduced){
+  document.querySelectorAll(".magnetic").forEach(function(el){
+    var sx = new Spring(0,.8,.35), sy = new Spring(0,.8,.35), raf = null, t0 = 0;
+    function tick(now){
+      var dt = Math.min((now-t0)/1000,.05); t0 = now;
+      var alive = sx.step(dt) | sy.step(dt);
+      el.style.transform = "translate("+sx.x+"px,"+sy.x+"px)";
+      raf = alive ? requestAnimationFrame(tick) : null;
+    }
+    function go(){ if(!raf){ t0 = performance.now(); raf = requestAnimationFrame(tick);} }
+    el.addEventListener("pointermove", function(e){
+      var r = el.getBoundingClientRect();
+      sx.target = (e.clientX-(r.left+r.width/2))*.22;
+      sy.target = (e.clientY-(r.top+r.height/2))*.32;
+      go();
+    });
+    el.addEventListener("pointerleave", function(){ sx.target=0; sy.target=0; go(); });
+  });
+}
+
+/* ---------- magnetic swipe demo ---------- */
+var card = document.getElementById("demoCard");
+var bg = document.getElementById("demoBg");
+var hint = document.getElementById("demoHint");
+if(card){
+  var THRESH = 96, dragging = false, startX = 0, startY = 0, dx = 0,
+      locked = false, past = false, hist = [];
+  var cs = new Spring(0,.8,.38), cRaf = null, cT = 0, flying = false;
+
+  function paint(x){
+    var p = clamp(Math.abs(x)/THRESH, 0, 1);
+    var stretch = 1 + p*.035;
+    card.style.transform =
+      "translateX("+x+"px) scaleX("+stretch+") scale("+(past?1.018:1)+")"+
+      " rotate("+(x*.012)+"deg)";
+    bg.style.background = x < 0
+      ? "linear-gradient(90deg,rgba(176,74,66,"+(.25+p*.75)+"),rgba(176,74,66,.12))"
+      : "linear-gradient(270deg,rgba(53,104,92,"+(.25+p*.75)+"),rgba(53,104,92,.12))";
+  }
+  function springTo(target, velocity, done){
+    cs.x = dx; cs.v = velocity || 0; cs.target = target; flying = true;
+    function tick(now){
+      var dt = Math.min((now-cT)/1000,.05); cT = now;
+      var alive = cs.step(dt); dx = cs.x; paint(dx);
+      if(alive){ cRaf = requestAnimationFrame(tick); }
+      else { flying = false; dx = target; paint(dx); if(done) done(); }
+    }
+    cancelAnimationFrame(cRaf); cT = performance.now();
+    cRaf = requestAnimationFrame(tick);
+  }
+  function resetCard(msg){
+    hint.textContent = msg;
+    setTimeout(function(){
+      past = false; dx = 0;
+      card.style.transition = "opacity .45s ease";
+      card.style.opacity = "0";
+      setTimeout(function(){
+        paint(0); card.style.opacity = "1";
+        hint.textContent = "← Drag →";
+      }, 460);
+    }, 650);
+  }
+
+  card.addEventListener("pointerdown", function(e){
+    if(flying){ cancelAnimationFrame(cRaf); flying = false; }
+    dragging = true; locked = false; past = false;
+    startX = e.clientX - dx; startY = e.clientY;
+    hist = [{x:e.clientX, t:performance.now()}];
+    try{ card.setPointerCapture(e.pointerId); }catch(err){}
+  });
+  card.addEventListener("pointermove", function(e){
+    if(!dragging) return;
+    var rawX = e.clientX - startX, rawY = e.clientY - startY;
+    if(!locked){
+      if(Math.abs(rawX) < 8 && Math.abs(rawY) < 8) return;
+      if(Math.abs(rawY) > Math.abs(rawX)){ dragging = false; return; }
+      locked = true;
+    }
+    var a = Math.abs(rawX);
+    dx = a <= THRESH ? rawX
+       : Math.sign(rawX) * (THRESH + (a-THRESH)*.42);
+    var now = performance.now();
+    hist.push({x:e.clientX, t:now});
+    while(hist.length > 5) hist.shift();
+    var was = past;
+    past = Math.abs(dx) >= THRESH;
+    if(past && !was){ buzz(14); hint.textContent = dx < 0 ? "Release to delete" : "Release to favorite"; }
+    if(!past && was){ buzz(6); hint.textContent = "← Drag →"; }
+    paint(dx);
+  });
+  function release(){
+    if(!dragging) return;
+    dragging = false;
+    var v = 0;
+    if(hist.length > 1){
+      var a = hist[0], b = hist[hist.length-1];
+      if(b.t > a.t) v = (b.x-a.x)/(b.t-a.t)*1000;
+    }
+    var projected = dx + (v/1000)*.998/.002*.12;
+    if(reduced){
+      dx = 0; paint(0); hint.textContent = "← Drag →"; return;
+    }
+    if(Math.abs(projected) >= THRESH && Math.abs(dx) > 40){
+      var dir = Math.sign(dx);
+      buzz(dir < 0 ? 22 : 12);
+      springTo(dir * (card.offsetWidth + 80), v, function(){
+        resetCard(dir < 0 ? "Deleted · Undo in the app" : "★ Favorited");
+      });
+    } else {
+      springTo(0, v, function(){ hint.textContent = "← Drag →"; });
+    }
+  }
+  card.addEventListener("pointerup", release);
+  card.addEventListener("pointercancel", release);
+  paint(0);
+}
+})();
 </script>
 </body>
 </html>
