@@ -39,7 +39,7 @@ body{background:var(--paper);color:var(--ink);font-family:var(--sans);
   font-size:17px;line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
 ::selection{background:var(--mint);color:var(--deep)}
 a{color:inherit;text-decoration:none}
-a:focus-visible,button:focus-visible{outline:2px solid #8A948A;outline-offset:3px;border-radius:6px}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid #8A948A;outline-offset:3px;border-radius:6px}
 img{display:block}
 
 /* ---------- translucent nav ---------- */
@@ -354,6 +354,44 @@ html{scrollbar-width:thin;scrollbar-color:var(--accent) transparent}
 .nav-links{gap:1.1rem}
 .btn{min-height:52px;justify-content:center}
 
+
+/* ---------- device-aware download ---------- */
+.device{margin-top:1.1rem;display:inline-flex;flex-wrap:wrap;align-items:center;gap:.55rem;
+  max-width:100%;text-align:left;font-size:.9rem;color:var(--muted);
+  background:rgba(252,249,242,.72);border:1px solid var(--line);
+  border-radius:999px;padding:.55rem 1rem;
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.device b{color:var(--ink);font-weight:650}
+.device .dot2{width:8px;height:8px;flex:0 0 8px;border-radius:50%;
+  background:var(--accent);box-shadow:0 0 0 4px rgba(53,104,92,.14)}
+.device a{color:var(--accent);font-weight:650;white-space:nowrap;
+  display:inline-flex;align-items:center;min-height:44px;margin:-.55rem 0}
+:root[data-theme="dark"] .device{background:rgba(28,36,32,.78)}
+.device-wrap{display:flex;flex-direction:column;align-items:flex-start}
+.final .device-wrap{align-items:center}
+@media(max-width:1024px){.device-wrap{align-items:center}}
+.downloads{margin-top:1.4rem;text-align:left;max-width:520px;width:100%}
+.final .downloads{margin-left:auto;margin-right:auto}
+.downloads summary{cursor:pointer;list-style:none;min-height:44px;
+  display:flex;align-items:center;justify-content:center;gap:.45rem;
+  color:var(--muted);font-size:.92rem;font-weight:650}
+.downloads summary::-webkit-details-marker{display:none}
+.downloads summary::after{content:"›";font-size:1.15rem;line-height:1;
+  transition:transform .3s var(--spring)}
+.downloads[open ] summary::after{transform:rotate(90deg)}
+.dl-list{margin-top:.6rem;border:1px solid var(--line);border-radius:20px;
+  overflow:hidden;background:var(--paper2)}
+.dl-list a{display:flex;align-items:center;justify-content:space-between;gap:1rem;
+  min-height:52px;padding:.8rem 1.1rem;font-size:.95rem}
+.dl-list a+a{border-top:1px solid var(--line)}
+.dl-list a:hover{background:rgba(53,104,92,.06)}
+.dl-list b{font-weight:650;letter-spacing:-.01em}
+.dl-list span{color:var(--muted);font-size:.86rem;text-align:right;white-space:nowrap}
+.dl-list .warn{color:var(--danger);font-weight:650}
+@media(max-width:560px){.device{border-radius:22px}.dl-list span{white-space:normal}}
+@media (prefers-reduced-transparency: reduce){.device{background:var(--paper2);
+  -webkit-backdrop-filter:none;backdrop-filter:none}}
+
 /* ---------- mobile: stack, never squeeze ---------- */
 @media(max-width:1024px){
   .hero{min-height:auto;padding:7rem 0 4.5rem}
@@ -421,10 +459,14 @@ html{scrollbar-width:thin;scrollbar-color:var(--accent) transparent}
       <p class="hero-sub rv d2">Catch it in two seconds.
         Find it years later. It never leaves your phone.</p>
       <div class="hero-ctas rv d3">
-        <a class="btn btn-primary magnetic" href="https://github.com/AbyBijo/Thoughts/releases/download/v2.6.0/Thoughts-arm64-v8a.apk">Get Thoughts</a>
+        <a class="btn btn-primary magnetic" data-apk-cta href="https://github.com/AbyBijo/Thoughts/releases/download/v2.6.0/Thoughts-arm64-v8a.apk">Get Thoughts</a>
         <a class="btn btn-ghost" href="https://github.com/AbyBijo/Thoughts">View on GitHub</a>
       </div>
       <p class="small hero-note rv d3">Free · Android 7+ · No account, ever</p>
+      <div class="device-wrap rv d3">
+        <p class="device" aria-live="polite"><span class="dot2" aria-hidden="true"></span><span data-device-line>Best match for most phones: <b>arm64-v8a</b> · 16.8 MB</span><a href="#downloads">All downloads</a></p>
+        <p class="small" style="margin-top:.55rem">Checked on your device — nothing is sent.</p>
+      </div>
     </div>
 
     <div class="stage rv d2" id="stage">
@@ -555,11 +597,25 @@ html{scrollbar-width:thin;scrollbar-color:var(--accent) transparent}
     <img class="rv" src="icon.png" alt="Thoughts app icon">
     <h2 class="rv d1">Catch your thoughts.<br><span class="serif">Revisit anytime.</span></h2>
     <div class="hero-ctas rv d2">
-      <a class="btn btn-primary magnetic" href="https://github.com/AbyBijo/Thoughts/releases/download/v2.6.0/Thoughts-arm64-v8a.apk">Get Thoughts</a>
+      <a class="btn btn-primary magnetic" data-apk-cta href="https://github.com/AbyBijo/Thoughts/releases/download/v2.6.0/Thoughts-arm64-v8a.apk">Get Thoughts</a>
       <a class="btn btn-ghost" href="https://github.com/AbyBijo/Thoughts">Star on GitHub ★</a>
     </div>
     <p class="small rv d3" style="margin-top:1.3rem">Direct APK from the official GitHub Release
       — signed, free, not on the Play Store yet.</p>
+    <div class="device-wrap rv d3">
+      <p class="device"><span class="dot2" aria-hidden="true"></span><span data-device-line>Best match for most phones: <b>arm64-v8a</b> · 16.8 MB</span></p>
+      <details class="downloads" id="downloads">
+        <summary>Other downloads</summary>
+        <div class="dl-list">
+        <a href="https://github.com/AbyBijo/Thoughts/releases/download/v2.6.0/Thoughts-arm64-v8a.apk"><b>arm64-v8a</b><span>Most phones · 16.8 MB</span></a>
+        <a href="https://github.com/AbyBijo/Thoughts/releases/download/v2.6.0/Thoughts-armeabi-v7a.apk"><b>armeabi-v7a</b><span>Older 32-bit · 14.5 MB</span></a>
+        <a href="https://github.com/AbyBijo/Thoughts/releases/download/v2.6.0/Thoughts-x86_64.apk"><b>x86_64</b><span>Emulators · 18.1 MB</span></a>
+        <a href="https://github.com/AbyBijo/Thoughts/releases/download/v2.6.0/Thoughts-universal.apk"><b>Universal</b><span>Every device · 48.4 MB</span></a>
+        <a href="https://github.com/AbyBijo/Thoughts/releases/download/v2.6.0/Thoughts-debug.apk"><b>Debug</b><span><span class="warn">Testing only</span> · 148.8 MB</span></a>
+        </div>
+        <p class="small" style="margin-top:.7rem;text-align:center">Checked on your device — nothing is sent.</p>
+      </details>
+    </div>
   </div>
 </section>
 
@@ -575,6 +631,81 @@ html{scrollbar-width:thin;scrollbar-color:var(--accent) transparent}
   </div>
 </footer>
 
+
+<script>
+/* Device-aware APK suggestion. Pure logic first (testable), then wiring.
+   Everything runs locally; no device data leaves the page. */
+(function(){
+"use strict";
+var BASE="https://github.com/AbyBijo/Thoughts/releases/download/v2.6.0/";
+var APKS={
+  "arm64-v8a":{file:"Thoughts-arm64-v8a.apk",size:"16.8 MB"},
+  "armeabi-v7a":{file:"Thoughts-armeabi-v7a.apk",size:"14.5 MB"},
+  "x86_64":{file:"Thoughts-x86_64.apk",size:"18.1 MB"},
+  "universal":{file:"Thoughts-universal.apk",size:"48.4 MB"}
+};
+function pickApk(hints,ua){
+  hints=hints||{}; ua=String(ua||"");
+  var platform=String(hints.platform||"");
+  var arch=String(hints.architecture||"").toLowerCase();
+  var bits=String(hints.bitness||"");
+  var isAndroid=/android/i.test(platform)||/android/i.test(ua);
+  var ver=null,m=ua.match(/android[ /](\d+(?:\.\d+)?)/i);
+  if(m) ver=parseFloat(m[1]);
+  if(!isAndroid){
+    var os=/iphone|ipad|ipod/i.test(ua)?"iOS":
+      /windows/i.test(ua)?"Windows":/mac os|macintosh/i.test(ua)?"macOS":
+      /linux/i.test(ua)?"Linux":"This device";
+    return {apk:"arm64-v8a",android:false,os:os,version:ver,tooOld:false,
+      device:os+" — Thoughts is Android-only",
+      line:"Thoughts is <b>Android-only</b> · for your phone: <b>arm64-v8a</b> · 16.8 MB"};
+  }
+  var apk=null,desc=null;
+  if(/arm/.test(arch)&&bits==="64"){apk="arm64-v8a";desc="Android · 64-bit ARM";}
+  else if(/arm/.test(arch)&&bits==="32"){apk="armeabi-v7a";desc="Android · 32-bit ARM";}
+  else if(/x86/.test(arch)&&bits==="64"){apk="x86_64";desc="Android · 64-bit x86";}
+  else if(/aarch64|arm64/i.test(ua)){apk="arm64-v8a";desc="Android · 64-bit ARM";}
+  else if(/armv7|armeabi/i.test(ua)){apk="armeabi-v7a";desc="Android · 32-bit ARM";}
+  else if(/x86_64|amd64/i.test(ua)){apk="x86_64";desc="Android · 64-bit x86";}
+  else{apk="universal";desc="Android";}
+  var tooOld=ver!==null&&ver<7;
+  var line=desc+" — best match: <b>"+apk+"</b> · "+APKS[apk].size;
+  if(apk==="universal") line=desc+" — safest match: <b>universal</b> · 48.4 MB";
+  if(tooOld) line="Android "+m[1]+" — Thoughts needs <b>Android 7+</b>";
+  return {apk:apk,android:true,os:"Android",version:ver,tooOld:tooOld,
+    device:desc,line:line};
+}
+function apply(r){
+  document.querySelectorAll("[data-device-line]").forEach(function(el){
+    el.innerHTML=r.line;
+  });
+  document.querySelectorAll("[data-apk-cta]").forEach(function(a){
+    if(r.android&&!r.tooOld){
+      a.href=BASE+APKS[r.apk].file;
+      a.textContent="Get Thoughts";
+    }else if(r.tooOld){
+      a.href="https://github.com/AbyBijo/Thoughts/releases/tag/v2.6.0";
+      a.textContent="See requirements";
+    }else{
+      a.href="https://github.com/AbyBijo/Thoughts/releases/tag/v2.6.0";
+      a.textContent="Get Thoughts for Android";
+    }
+  });
+}
+var api={pickApk:pickApk,APKS:APKS};
+if(typeof window!=="undefined") window.ThoughtsApk=api;
+if(typeof module!=="undefined"&&module.exports) module.exports=api;
+if(typeof document==="undefined") return;
+var ua=navigator.userAgent||"";
+apply(pickApk({},ua));
+var uad=navigator.userAgentData;
+if(uad&&typeof uad.getHighEntropyValues==="function"){
+  uad.getHighEntropyValues(["architecture","bitness","platform","mobile","model"])
+    .then(function(h){ apply(pickApk(h,ua)); })
+    .catch(function(){ /* keep UA-based suggestion */ });
+}
+})();
+</script>
 <script>
 (function(){
 "use strict";
