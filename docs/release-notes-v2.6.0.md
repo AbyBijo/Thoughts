@@ -47,20 +47,30 @@ phone, under your control, waiting for the day it matters again.
 
 ## Download
 
-| File | For |
-|---|---|
-| **Thoughts-phone-arm64.apk** | **Most phones — start here** (64-bit ARM) |
-| Thoughts-armeabi-v7a.apk | Older 32-bit ARM phones |
-| Thoughts-x86_64.apk | Emulators and Chromebooks |
-| Thoughts-universal.apk | Everything in one file, larger — the fallback |
-| sha256sums.txt | SHA-256 checksums for all four APKs |
+| File | For | Signed |
+|---|---|---|
+| **Thoughts-arm64-v8a.apk** | **Most modern phones — start here** (64-bit ARM) | ✅ Release key |
+| Thoughts-armeabi-v7a.apk | Older 32-bit ARM phones | ✅ Release key |
+| Thoughts-x86_64.apk | Emulators and Chromebooks | ✅ Release key |
+| Thoughts-universal.apk | Every ABI in one file, larger — the fallback if unsure | ✅ Release key |
+| Thoughts-debug.apk | ⚠️ **Testing/development only — not for normal use** | Debug key |
+| sha256sums.txt | SHA-256 checksums for all five APKs | — |
 
-Requires **Android 7.0 (API 24) or newer**. Every APK is a release
-build signed with the Thoughts release key — never debug-signed.
+Requires **Android 7.0 (API 24) or newer**. The four release APKs are
+signed with the Thoughts release key and certificate-verified in CI —
+never debug-signed.
+
+> ⚠️ **Thoughts-debug.apk** is a debug build for testing and
+> development: debug-signed, larger, slower, and carrying Flutter's
+> debug internet permission (the release builds have none). It
+> installs **side-by-side** as *Thoughts Debug*
+> (`com.thoughts.app.debug`) with its own separate data, so it never
+> touches your real Thoughts app. Do not use it as your notebook —
+> download a signed release APK above instead.
 
 ## Install
 
-1. Download **Thoughts-phone-arm64.apk** above (or the file for your device)
+1. Download **Thoughts-arm64-v8a.apk** above (or the file for your device)
 2. Open it. Android will ask whether your browser may install apps —
    allow it for this install
 3. Tap **Install**. Done — no account, no setup beyond your name

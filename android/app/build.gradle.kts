@@ -9,11 +9,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Release signing: android/key.properties is NEVER committed. Until
-// the owner creates signing secrets, CI builds release-mode APKs
-// signed with the debug key for testing only (THOUGHTS_TEST_RELEASE=1)
-// and publishes no GitHub Release. A real release build without
-// key.properties fails instead of silently falling back.
+// Release signing: android/key.properties is NEVER committed. CI
+// writes it from the android-release environment secrets (see
+// .github/workflows/android.yml) and fails before building if any
+// secret is missing, so CI release APKs are always signed with the
+// release key. Locally, without key.properties, release builds fall
+// back to the debug key for development only.
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
@@ -50,6 +51,12 @@ configure<ApplicationExtension> {
     }
 
     buildTypes {
+        debug {
+            // Side-by-side identity: the debug build installs as
+            // com.thoughts.app.debug ("Thoughts Debug") so it never
+            // conflicts with the signed release app or its data.
+            applicationIdSuffix = ".debug"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -57,23 +64,13 @@ configure<ApplicationExtension> {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            if (keystorePropertiesFile.exists()) {
-                signingConfig = signingConfigs.getByName("release")
-            } else if (System.getenv("THOUGHTS_TEST_RELEASE") == "1") {
-                signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (keystorePropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                // Local development only; CI always provides
+                // key.properties from secrets or fails earlier.
+                signingConfigs.getByName("debug")
             }
-        }
-    }
-}
-
-tasks.configureEach {
-    if (name == "packageRelease" && !keystorePropertiesFile.exists() &&
-        System.getenv("THOUGHTS_TEST_RELEASE") != "1") {
-        doFirst {
-            throw GradleException(
-                "Release signing not configured: android/key.properties is missing. " +
-                "Release builds never fall back to debug signing."
-            )
         }
     }
 }
