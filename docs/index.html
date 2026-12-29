@@ -14,13 +14,15 @@
 <meta name="color-scheme" id="colorScheme" content="only light">
 <meta name="theme-color" id="themeColor" content="#F6F1E7">
 <script>
-(function(){try{
-  var t=localStorage.getItem("thoughts-theme");
-  if(t!=="dark") t="light";
-  document.documentElement.dataset.theme=t;
-  document.getElementById("themeColor").content = t==="dark" ? "#101613" : "#F6F1E7";
-  document.getElementById("colorScheme").content = t==="dark" ? "only dark" : "only light";
-}catch(e){document.documentElement.dataset.theme="light";}})();
+/* Light is forced on every load — even if the browser/OS is dark or
+   forced-dark, and even if an old saved choice exists. The toggle
+   switches to dark for this session only; reload returns to light. */
+(function(){
+  try{ localStorage.removeItem("thoughts-theme"); }catch(e){}
+  document.documentElement.dataset.theme="light";
+  document.getElementById("themeColor").content="#F6F1E7";
+  document.getElementById("colorScheme").content="only light";
+})();
 </script>
 <style>
 :root{
@@ -582,9 +584,9 @@ document.documentElement.classList.add("js");
 
 function buzz(ms){ try{ if(navigator.vibrate) navigator.vibrate(ms); }catch(e){} }
 
-/* ---------- light / dark toggle ---------- */
+/* ---------- light / dark toggle (session only, never persisted) ---------- */
 var themeBtn = document.getElementById("themeToggle");
-function applyTheme(t, save){
+function applyTheme(t){
   document.documentElement.dataset.theme = t;
   var meta = document.getElementById("themeColor");
   if(meta) meta.content = t === "dark" ? "#101613" : "#F6F1E7";
@@ -595,13 +597,12 @@ function applyTheme(t, save){
     themeBtn.setAttribute("aria-label",
       t === "dark" ? "Switch to light mode" : "Switch to dark mode");
   }
-  if(save){ try{ localStorage.setItem("thoughts-theme", t); }catch(e){} }
 }
 if(themeBtn){
-  applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light", false);
+  applyTheme("light");
   themeBtn.addEventListener("click", function(){
     buzz(8);
-    applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark", true);
+    applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
   });
 }
 
