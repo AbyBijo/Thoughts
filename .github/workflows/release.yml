@@ -1,0 +1,285 @@
+name: Thoughts Release
+
+# Public release pipeline: builds five APKs and publishes them to a
+# GitHub Release — four signed release builds (all ABIs + universal)
+# and one clearly-labelled debug build for testing/development only.
+# Signing material comes only from the android-release
+# environment secrets, entered by the owner through the GitHub website:
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+#   ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# The workflow fails before building if any secret is missing, if the
+# tag does not match the pubspec version, or if the release notes for
+# the tag are absent.
+#
+#   Thoughts-arm64-v8a.apk     signed release, 64-bit ARM
+#                              (recommended, most modern phones)
+#   Thoughts-armeabi-v7a.apk   signed release, older 32-bit ARM
+#   Thoughts-x86_64.apk        signed release, emulators/Chromebooks
+#   Thoughts-universal.apk     signed release, all ABIs, larger
+#                              fallback for any other device
+#   Thoughts-debug.apk         debug build, debug-signed, installs
+#                              side-by-side as com.thoughts.app.debug
+#                              ("Thoughts Debug") — testing and
+#                              development ONLY, not for normal use
+#   sha256sums.txt             checksums for all five APKs
+#
+# The debug APK is built BEFORE any signing material is written to
+# disk, so it can never be contaminated by the release key; the four
+# release APKs are signature-verified to NOT carry the debug cert,
+# and the debug APK is verified to carry it.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create or update"
+        required: true
+        default: "v2.6.0"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: android-release
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag matches pubspec version
+        run: |
+          case "$RELEASE_TAG" in
+            v*) ;;
+            *) echo "::error::Release tag must start with v (got: $RELEASE_TAG)"; exit 1 ;;
+          esac
+          PUBSPEC_VERSION=$(sed -n 's/^version:[[:space:]]*\([0-9][0-9.]*\).*/\1/p' pubspec.yaml | head -1)
+          if [ -z "$PUBSPEC_VERSION" ]; then
+            echo "::error::Could not parse version from pubspec.yaml"
+            exit 1
+          fi
+          if [ "$RELEASE_TAG" != "v$PUBSPEC_VERSION" ]; then
+            echo "::error::Tag $RELEASE_TAG does not match pubspec version $PUBSPEC_VERSION (expected v$PUBSPEC_VERSION)"
+            exit 1
+          fi
+          NOTES="docs/release-notes-$RELEASE_TAG.md"
+          if [ ! -f "$NOTES" ]; then
+            echo "::error::Release notes not found: $NOTES"
+            exit 1
+          fi
+          echo "Releasing Thoughts $RELEASE_TAG (pubspec $PUBSPEC_VERSION, notes $NOTES)"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Fail fast if signing secrets are absent — before building
+      # anything — but do not write signing material yet: the debug
+      # APK is built first so it stays uncontaminated.
+      - name: Require signing secrets (presence only)
+        run: |
+          missing=""
+          [ -z "$ANDROID_KEYSTORE_BASE64" ] && missing="$missing ANDROID_KEYSTORE_BASE64"
+          [ -z "$ANDROID_KEYSTORE_PASSWORD" ] && missing="$missing ANDROID_KEYSTORE_PASSWORD"
+          [ -z "$ANDROID_KEY_ALIAS" ] && missing="$missing ANDROID_KEY_ALIAS"
+          [ -z "$ANDROID_KEY_PASSWORD" ] && missing="$missing ANDROID_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing signing secrets in android-release environment:$missing"
+            echo "Add them in GitHub: Settings > Environments > android-release > Environment secrets, then re-run."
+            exit 1
+          fi
+          echo "All signing secrets present (values not read yet)."
+
+      - name: Set up Flutter 3.50.3
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.3"
+          channel: stable
+          cache: true
+
+      # The Gradle wrapper jar is binary and is not committed;
+      # generate the wrapper with the pinned Gradle version.
+      - name: Set up Gradle 9.5.0
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.5.0"
+
+      # Must run before any Gradle invocation: pub get creates
+      # android/local.properties, which settings.gradle.kts reads.
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate Gradle wrapper
+        working-directory: android
+        run: gradle wrapper --gradle-version 9.5.0
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Test
+        run: flutter test
+
+      # Debug build FIRST, before any signing material exists on
+      # disk. Installs side-by-side as com.thoughts.app.debug.
+      - name: Build debug APK (debug-signed, testing only)
+        run: |
+          test ! -f android/key.properties || { echo "::error::key.properties exists before debug build — refusing"; exit 1; }
+          flutter build apk --debug
+          cp build/app/outputs/flutter-apk/app-debug.apk Thoughts-debug.apk
+
+      - name: Prepare release keystore
+        run: |
+          umask 077
+          missing=""
+          [ -z "$ANDROID_KEYSTORE_BASE64" ] && missing="$missing ANDROID_KEYSTORE_BASE64"
+          [ -z "$ANDROID_KEYSTORE_PASSWORD" ] && missing="$missing ANDROID_KEYSTORE_PASSWORD"
+          [ -z "$ANDROID_KEY_ALIAS" ] && missing="$missing ANDROID_KEY_ALIAS"
+          [ -z "$ANDROID_KEY_PASSWORD" ] && missing="$missing ANDROID_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing signing secrets in android-release environment:$missing"
+            echo "Add them in GitHub: Settings > Environments > android-release > Environment secrets, then re-run."
+            exit 1
+          fi
+          # Tolerate paste artefacts without printing values: strip
+          # whitespace and an exact leading label if one was pasted.
+          CLEAN_B64=$(printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d ' \t\r\n' | sed -e 's/^ANDROID_KEYSTORE_BASE64=//' -e 's/^keystore_base64=//' -e 's/^keystore_b64=//')
+          CLEAN_STORE_PW=$(printf '%s' "$ANDROID_KEYSTORE_PASSWORD" | tr -d '\r\n' | sed -e 's/^ANDROID_KEYSTORE_PASSWORD=//' -e 's/^keystore_password=//' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+          CLEAN_KEY_PW=$(printf '%s' "$ANDROID_KEY_PASSWORD" | tr -d '\r\n' | sed -e 's/^ANDROID_KEY_PASSWORD=//' -e 's/^key_password=//' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+          CLEAN_ALIAS=$(printf '%s' "$ANDROID_KEY_ALIAS" | tr -d ' \r\n' | sed -e 's/^ANDROID_KEY_ALIAS=//' -e 's/^key_alias=//')
+          if ! printf '%s' "$CLEAN_B64" | base64 -d > android/app/thoughts-release.jks; then
+            echo "::error::Stage failed: base64 decoding of ANDROID_KEYSTORE_BASE64"
+            exit 1
+          fi
+          chmod 600 android/app/thoughts-release.jks
+          cat > android/key.properties <<EOF
+          storePassword=$CLEAN_STORE_PW
+          keyPassword=$CLEAN_KEY_PW
+          keyAlias=$CLEAN_ALIAS
+          storeFile=$PWD/android/app/thoughts-release.jks
+          EOF
+          chmod 600 android/key.properties
+          if ! keytool -list -keystore android/app/thoughts-release.jks -storepass "$CLEAN_STORE_PW" -alias "$CLEAN_ALIAS" > /dev/null 2>&1; then
+            echo "::error::Stage failed: keytool validation (check ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS)"
+            exit 1
+          fi
+          echo "Release keystore prepared and validated."
+
+      # build.gradle.kts falls back to the debug key when
+      # key.properties is absent (local development only). Refuse to
+      # build a release asset in that state.
+      - name: Require signing config before building
+        run: |
+          test -f android/key.properties || { echo "::error::android/key.properties missing — refusing to build a possibly debug-signed release"; exit 1; }
+          test -f android/app/thoughts-release.jks || { echo "::error::Release keystore missing — refusing to build"; exit 1; }
+
+      # One split-per-abi build produces all three ABI APKs.
+      - name: Build split APKs (release, signed)
+        run: |
+          flutter build apk --release --split-per-abi
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk Thoughts-arm64-v8a.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk Thoughts-armeabi-v7a.apk
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk Thoughts-x86_64.apk
+
+      - name: Build universal APK (release, signed)
+        run: flutter build apk --release
+
+      - name: Rename universal APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk Thoughts-universal.apk
+
+      # Belt and braces: the four release APKs must verify and must
+      # NOT carry the Android debug certificate; the debug APK must
+      # verify and MUST carry it (proving it is the debug build).
+      - name: Verify APK signatures
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found under $ANDROID_HOME/build-tools"
+            exit 1
+          fi
+          for apk in Thoughts-arm64-v8a.apk Thoughts-armeabi-v7a.apk Thoughts-x86_64.apk Thoughts-universal.apk; do
+            CERTS=$("$APKSIGNER" verify --print-certs "$apk") || { echo "::error::Signature verification failed: $apk"; exit 1; }
+            if printf '%s' "$CERTS" | grep -qi "Android Debug"; then
+              echo "::error::$apk is debug-signed — refusing to publish"
+              exit 1
+            fi
+            echo "$apk: signature OK, release-signed"
+          done
+          CERTS=$("$APKSIGNER" verify --print-certs Thoughts-debug.apk) || { echo "::error::Signature verification failed: Thoughts-debug.apk"; exit 1; }
+          if ! printf '%s' "$CERTS" | grep -qi "Android Debug"; then
+            echo "::error::Thoughts-debug.apk does not carry the debug certificate — refusing to publish a mislabelled asset"
+            exit 1
+          fi
+          echo "Thoughts-debug.apk: signature OK, debug-signed as labelled"
+
+      - name: Checksums
+        run: |
+          sha256sum Thoughts-arm64-v8a.apk Thoughts-armeabi-v7a.apk Thoughts-x86_64.apk Thoughts-universal.apk Thoughts-debug.apk > sha256sums.txt
+          cat sha256sums.txt
+          ls -lh Thoughts-*.apk
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Thoughts-${{ env.RELEASE_TAG }}-apks
+          path: |
+            Thoughts-arm64-v8a.apk
+            Thoughts-armeabi-v7a.apk
+            Thoughts-x86_64.apk
+            Thoughts-universal.apk
+            Thoughts-debug.apk
+            sha256sums.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Create or update GitHub Release
+        run: |
+          NOTES="docs/release-notes-$RELEASE_TAG.md"
+          TITLE="Thoughts $RELEASE_TAG — The thought you almost lost"
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            echo "Release $RELEASE_TAG exists; replacing assets."
+            gh release upload "$RELEASE_TAG" \
+              Thoughts-arm64-v8a.apk Thoughts-armeabi-v7a.apk \
+              Thoughts-x86_64.apk Thoughts-universal.apk \
+              Thoughts-debug.apk sha256sums.txt \
+              --clobber
+            gh release edit "$RELEASE_TAG" --title "$TITLE" --notes-file "$NOTES" --latest
+          elif git rev-parse "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              Thoughts-arm64-v8a.apk Thoughts-armeabi-v7a.apk \
+              Thoughts-x86_64.apk Thoughts-universal.apk \
+              Thoughts-debug.apk sha256sums.txt \
+              --title "$TITLE" \
+              --notes-file "$NOTES" \
+              --latest
+          else
+            gh release create "$RELEASE_TAG" \
+              Thoughts-arm64-v8a.apk Thoughts-armeabi-v7a.apk \
+              Thoughts-x86_64.apk Thoughts-universal.apk \
+              Thoughts-debug.apk sha256sums.txt \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes-file "$NOTES" \
+              --latest
+          fi
+
+      - name: Clean signing material
+        if: always()
+        run: rm -f android/app/thoughts-release.jks android/key.properties
