@@ -236,7 +236,8 @@ ChatImportResult parseWhatsAppChat(String text) {
 
   void flush() {
     if (current != null && current!.body.trim().isNotEmpty) {
-      entries.add(current!);
+      entries.add(ChatImportEntry(
+          current!.t, current!.sender, current!.body.trimRight()));
     }
     current = null;
   }
