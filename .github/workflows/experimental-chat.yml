@@ -117,15 +117,22 @@ jobs:
           test -f android/key.properties || { echo "::error::android/key.properties missing — refusing to build a possibly debug-signed APK"; exit 1; }
           test -f android/app/thoughts-chat.jks || { echo "::error::Experimental keystore missing — refusing to build"; exit 1; }
 
-      - name: Build arm64-v8a APK (signed)
+      - name: Build all-ABI APKs (signed)
         run: |
-          flutter build apk --release --split-per-abi --target-platform android-arm64
+          flutter build apk --release --split-per-abi
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ThoughtsChat-arm64-v8a.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ThoughtsChat-armeabi-v7a.apk
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk ThoughtsChat-x86_64.apk
 
       - name: Build universal APK (signed)
         run: |
           flutter build apk --release
           cp build/app/outputs/flutter-apk/app-release.apk ThoughtsChat-universal.apk
+
+      - name: Build debug APK
+        run: |
+          flutter build apk --debug
+          cp build/app/outputs/flutter-apk/app-debug.apk ThoughtsChat-debug.apk
 
       - name: Verify APK signatures
         run: |
@@ -134,7 +141,7 @@ jobs:
             echo "::error::apksigner not found under $ANDROID_HOME/build-tools"
             exit 1
           fi
-          for apk in ThoughtsChat-arm64-v8a.apk ThoughtsChat-universal.apk; do
+          for apk in ThoughtsChat-arm64-v8a.apk ThoughtsChat-armeabi-v7a.apk ThoughtsChat-x86_64.apk ThoughtsChat-universal.apk; do
             CERTS=$("$APKSIGNER" verify --print-certs "$apk") || { echo "::error::Signature verification failed: $apk"; exit 1; }
             if printf '%s' "$CERTS" | grep -qi "Android Debug"; then
               echo "::error::$apk is debug-signed — refusing"
@@ -142,7 +149,7 @@ jobs:
             fi
             echo "$apk: signature OK, experimental-key signed"
           done
-          sha256sum ThoughtsChat-arm64-v8a.apk ThoughtsChat-universal.apk > sha256sums.txt
+          sha256sum ThoughtsChat-arm64-v8a.apk ThoughtsChat-armeabi-v7a.apk ThoughtsChat-x86_64.apk ThoughtsChat-universal.apk ThoughtsChat-debug.apk > sha256sums.txt
           cat sha256sums.txt
           ls -lh ThoughtsChat-*.apk
 
@@ -152,7 +159,10 @@ jobs:
           name: ThoughtsChat-experimental-apks
           path: |
             experimental/thoughts-chat/ThoughtsChat-arm64-v8a.apk
+            experimental/thoughts-chat/ThoughtsChat-armeabi-v7a.apk
+            experimental/thoughts-chat/ThoughtsChat-x86_64.apk
             experimental/thoughts-chat/ThoughtsChat-universal.apk
+            experimental/thoughts-chat/ThoughtsChat-debug.apk
             experimental/thoughts-chat/sha256sums.txt
           if-no-files-found: error
           retention-days: 14
