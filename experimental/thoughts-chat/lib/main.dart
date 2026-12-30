@@ -2706,7 +2706,7 @@ class _HomePageState extends State<HomePage> {
                 text: n.b,
                 palette: p,
                 baseStyle: baseStyle,
-                enabled: settings.markdown,
+                markdown: settings.markdown,
                 highlight: _query,
                 maxLines: long && !expanded ? 12 : null,
                 onLink: (url) async {
